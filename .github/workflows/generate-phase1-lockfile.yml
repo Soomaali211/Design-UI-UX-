@@ -26,10 +26,10 @@ jobs:
           node-version: '24'
 
       - name: Generate npm lockfile
-        run: npm config set package-lock true
-          npm install --package-lock-only --package-lock=true --ignore-scripts --no-audit --no-fund
+        run: |
+          npm config set package-lock true
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           test -f package-lock.json
-
       - name: Commit lockfile and trigger CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
