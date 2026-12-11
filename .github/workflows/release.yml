@@ -117,30 +117,35 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Configure Android signing keystore
+      - name: Validate persistent Android signing secrets and keystore
         id: keystore
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
-            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
-            echo "ks_path=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_OUTPUT"
-            echo "has_ks=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not configured. Generating ephemeral CI keystore so APK remains installable; configure ANDROID_KEYSTORE_BASE64 before publishing production updates."
-            keytool -genkeypair -v -keystore "${RUNNER_TEMP}/ephemeral.keystore" -storepass forma-ci-temp -alias forma-ci -keypass forma-ci-temp -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Forma Studio,O=Forma Studio,C=US"
-            echo "ks_path=${RUNNER_TEMP}/ephemeral.keystore" >> "$GITHUB_OUTPUT"
-            echo "has_ks=false" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret_name}" ]; then
+              echo "::error::Required persistent signing secret ${secret_name} is missing. Refusing to create an APK with a temporary signing key."
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+          echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
+          test -s "${KEYSTORE_PATH}"
+          keytool -list -keystore "${KEYSTORE_PATH}" -storepass "${ANDROID_KEYSTORE_PASSWORD}" -alias "${ANDROID_KEY_ALIAS}" >/dev/null
+          echo "ks_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
 
       - name: Assemble signed Android Release APK
         shell: bash
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.ks_path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'forma-ci-temp' }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'forma-ci' }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'forma-ci-temp' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
