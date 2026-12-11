@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-audit --no-fund
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       - run: npm run version:check
       - run: npm run lint
       - run: npm test
@@ -55,7 +56,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-audit --no-fund
+          cache: npm
+      - run: npm ci --no-audit --no-fund
 
       - name: Build web assets & Electron desktop bundle
         run: |
@@ -106,7 +108,7 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
 
       - name: Build web app & sync Capacitor Android
         run: |
