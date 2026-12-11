@@ -1,12 +1,14 @@
 name: Generate Phase 1 Lockfile
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - fix/phase-1-build-foundation
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   lockfile:
@@ -26,7 +28,9 @@ jobs:
       - name: Generate npm lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
-      - name: Commit lockfile when generated
+      - name: Commit lockfile and trigger CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -f package-lock.json ] && ! git diff --quiet -- package-lock.json; then
             git config user.name "github-actions[bot]"
@@ -37,3 +41,4 @@ jobs:
           else
             echo "No package-lock.json changes to commit."
           fi
+          gh workflow run ci.yml --ref fix/phase-1-build-foundation
