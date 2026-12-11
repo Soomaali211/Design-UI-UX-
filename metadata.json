@@ -1,0 +1,6 @@
+{
+  "name": "Forma Studio — UI/UX Design System & Prototype Builder",
+  "description": "Interactive UI/UX Design System, Component Playground, and Live App Prototype Builder with real-time responsive preview and code export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

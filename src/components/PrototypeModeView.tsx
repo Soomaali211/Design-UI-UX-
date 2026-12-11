@@ -1,0 +1,236 @@
+import React, { useState } from 'react';
+import { Monitor, Play, Smartphone, Tablet, X } from 'lucide-react';
+import { BreakpointMode, CanvasElement, ProjectState } from '../types/studio';
+import { CanvasElementRenderer } from './CanvasElementRenderer';
+import { HelpHint } from './HelpHint';
+
+interface PrototypeModeViewProps {
+  project: ProjectState;
+  onExitToDesign: () => void;
+  onMarkTested: () => void;
+}
+
+export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
+  project,
+  onExitToDesign,
+  onMarkTested,
+}) => {
+  const [currentPageId, setCurrentPageId] = useState(project.activePageId || project.pages[0]?.id);
+  const [historyTrail, setHistoryTrail] = useState<string[]>([project.activePageId || project.pages[0]?.id]);
+  const [viewport, setViewport] = useState<BreakpointMode>('desktop');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [modalElement, setModalElement] = useState<CanvasElement | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const currentPage = project.pages.find((p) => p.id === currentPageId) || project.pages[0];
+  const isDark = project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui');
+
+  const navigateTo = (pageId: string) => {
+    if (!project.pages.some((p) => p.id === pageId)) return;
+    setCurrentPageId(pageId);
+    setHistoryTrail((prev) => [...prev.slice(-5), pageId]);
+    onMarkTested();
+  };
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    onMarkTested();
+    setTimeout(() => setToastMsg(null), 2400);
+  };
+
+  const widthPx = viewport === 'mobile' ? 375 : viewport === 'tablet' ? 768 : 1120;
+
+  const visibleElements = [...currentPage.elements]
+    .filter((el) => {
+      if (!el.visible) return false;
+      if (viewport === 'mobile' && el.advanced.hideOnMobile) return false;
+      if (viewport === 'tablet' && el.advanced.hideOnTablet) return false;
+      if (viewport === 'desktop' && el.advanced.hideOnDesktop) return false;
+      return true;
+    })
+    .sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x);
+
+  return (
+    <div className="h-full flex flex-col bg-slate-900 overflow-hidden">
+      {/* Prototype Player Controls */}
+      <div className="h-12 bg-slate-950 border-b border-slate-800 px-4 flex items-center justify-between gap-3 text-white shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 shrink-0">
+            <Play className="w-3.5 h-3.5" />
+            <span>Interactive Prototype</span>
+            <HelpHint helpId="workflow_prototype_mode" />
+          </span>
+          <span className="text-slate-600 hidden sm:inline">/</span>
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-400 truncate">
+            {historyTrail.map((pid, idx) => {
+              const pg = project.pages.find((p) => p.id === pid);
+              if (!pg) return null;
+              return (
+                <React.Fragment key={`${pid}-${idx}`}>
+                  {idx > 0 && <span className="text-slate-600">→</span>}
+                  <button
+                    type="button"
+                    onClick={() => navigateTo(pid)}
+                    className={`hover:text-white ${idx === historyTrail.length - 1 ? 'text-white font-semibold' : ''}`}
+                  >
+                    {pg.name}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Page Selector & Viewport Switcher */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
+            {project.pages.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => navigateTo(p.id)}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                  p.id === currentPage.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewport('mobile')}
+              className={`p-1.5 rounded ${viewport === 'mobile' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              title="Mobile 375px"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewport('tablet')}
+              className={`p-1.5 rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              title="Tablet 768px"
+            >
+              <Tablet className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewport('desktop')}
+              className={`p-1.5 rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              title="Desktop 1120px"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExitToDesign}
+            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200"
+          >
+            Back to Editor
+          </button>
+        </div>
+      </div>
+
+      {/* Live App Viewport */}
+      <div className="flex-1 overflow-auto p-4 md:p-8 flex justify-center items-start relative">
+        <div
+          style={{
+            width: widthPx,
+            maxWidth: '100%',
+            backgroundColor: isDark ? '#0B1120' : '#F8FAFC',
+            padding:
+              viewport === 'mobile'
+                ? currentPage.responsiveSettings.mobile.padding
+                : viewport === 'tablet'
+                ? currentPage.responsiveSettings.tablet.padding
+                : currentPage.responsiveSettings.desktop.padding,
+          }}
+          className="rounded-2xl border border-slate-700 shadow-2xl min-h-[640px] space-y-4 relative transition-all duration-200"
+        >
+          {visibleElements.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-400">
+              No visible components on "{currentPage.name}". Return to the Canvas Editor to add modules.
+            </div>
+          ) : (
+            visibleElements.map((el) => (
+              <div key={el.id} style={{ minHeight: el.type === 'header' || el.type === 'navbar' ? 64 : Math.min(340, el.frame.height) }}>
+                <CanvasElementRenderer
+                  element={el}
+                  designSystem={project.designSystem}
+                  pages={project.pages}
+                  mode="prototype"
+                  breakpoint={viewport}
+                  onNavigatePage={navigateTo}
+                  onOpenModal={(item) => {
+                    setModalElement(item);
+                    onMarkTested();
+                  }}
+                  onToast={showToast}
+                  searchQuery={searchQuery}
+                  onSearchChange={(q) => setSearchQuery(q)}
+                />
+              </div>
+            ))
+          )}
+
+          {/* Prototype Modal Dialog */}
+          {modalElement && (
+            <div
+              onClick={() => setModalElement(null)}
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white text-slate-900 rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display font-bold text-base">{modalElement.content.title}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{modalElement.content.body || 'Interactive modal dialog state.'}</p>
+                  </div>
+                  <button type="button" onClick={() => setModalElement(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setModalElement(null)}
+                    className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalElement(null);
+                      showToast('Dialog action confirmed');
+                    }}
+                    style={{ background: project.designSystem.primaryColor }}
+                    className="px-4 py-2 text-xs font-semibold rounded-lg text-white"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Live Prototype Toast */}
+          {toastMsg && (
+            <div
+              style={{ background: project.designSystem.primaryColor }}
+              className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-semibold shadow-xl"
+            >
+              {toastMsg}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
