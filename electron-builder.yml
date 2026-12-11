@@ -35,6 +35,6 @@ nsis:
   deleteAppDataOnUninstall: false
 publish:
   provider: github
-  owner: forma-studio
-  repo: forma-design-studio
+  owner: Soomaali211
+  repo: Design-UI-UX-
   releaseType: release
