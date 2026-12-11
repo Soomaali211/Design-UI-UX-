@@ -126,6 +126,18 @@ export function getDefaultAppSettings(): AppSettingsConfig {
   };
 }
 
+function migrateLegacyReleaseRepository(settings: AppSettingsConfig): AppSettingsConfig {
+  // Migrate only the former template defaults; preserve any user-selected custom repository.
+  if (settings.githubOwner === 'forma-studio' && settings.githubRepo === 'forma-design-studio') {
+    return {
+      ...settings,
+      githubOwner: RELEASE_CONFIG.githubOwner,
+      githubRepo: RELEASE_CONFIG.githubRepo,
+    };
+  }
+  return settings;
+}
+
 export async function loadAppSettings(): Promise<AppSettingsConfig> {
   const defaults = getDefaultAppSettings();
   try {
@@ -136,15 +148,13 @@ export async function loadAppSettings(): Promise<AppSettingsConfig> {
       req.onsuccess = () => resolve((req.result as Partial<AppSettingsConfig>) || null);
       req.onerror = () => resolve(null);
     });
-    if (stored) {
-      return { ...defaults, ...stored };
-    }
+    if (stored) return migrateLegacyReleaseRepository({ ...defaults, ...stored });
   } catch {
     // fallback to localStorage
   }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return { ...defaults, ...JSON.parse(raw) };
+    if (raw) return migrateLegacyReleaseRepository({ ...defaults, ...JSON.parse(raw) });
   } catch {
     // ignore
   }
