@@ -4,8 +4,8 @@ export const RELEASE_CONFIG = {
   androidVersionCode: 1,
   appId: "com.formastudio.app",
   productName: "Forma Design Studio",
-  githubOwner: "forma-studio",
-  githubRepo: "forma-design-studio",
+  githubOwner: "Soomaali211",
+  githubRepo: "Design-UI-UX-",
   publisher: "Forma Studio",
   description: "Cross-platform visual UI/UX design studio, GIS mapper, and live code workspace.",
 } as const;
