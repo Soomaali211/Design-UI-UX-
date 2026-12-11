@@ -55,8 +55,8 @@ function readReleaseMeta(): { version: string; appId: string; githubOwner: strin
   const fallback = {
     version: app.getVersion() || '1.0.0',
     appId: 'com.formastudio.app',
-    githubOwner: 'forma-studio',
-    githubRepo: 'forma-design-studio',
+    githubOwner: 'Soomaali211',
+    githubRepo: 'Design-UI-UX-',
   };
   try {
     const candidates = [
