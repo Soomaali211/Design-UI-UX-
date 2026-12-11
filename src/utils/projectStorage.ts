@@ -137,7 +137,13 @@ export async function loadAppSettings(): Promise<AppSettingsConfig> {
       req.onerror = () => resolve(null);
     });
     if (stored) {
-      return { ...defaults, ...stored };
+      const merged = { ...defaults, ...stored };
+      // Migrate the former template repository defaults, but preserve any user-selected custom repository.
+      if (merged.githubOwner === 'forma-studio' && merged.githubRepo === 'forma-design-studio') {
+        merged.githubOwner = RELEASE_CONFIG.githubOwner;
+        merged.githubRepo = RELEASE_CONFIG.githubRepo;
+      }
+      return merged;
     }
   } catch {
     // fallback to localStorage
