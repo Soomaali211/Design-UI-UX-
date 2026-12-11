@@ -1,0 +1,40 @@
+appId: com.formastudio.app
+productName: Forma Design Studio
+copyright: Copyright © 2026 Forma Studio
+directories:
+  output: release-builds
+  buildResources: build-assets
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build-assets/**/*
+  - version.json
+  - package.json
+  - "!node_modules/.cache/**/*"
+asarUnpack:
+  - "**/esbuild/**"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build-assets/icon.ico
+  artifactName: FormaDesignStudio-Setup-${version}.${ext}
+  publisherName: Forma Studio
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Forma Design Studio
+  installerIcon: build-assets/icon.ico
+  uninstallerIcon: build-assets/icon.ico
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: forma-studio
+  repo: forma-design-studio
+  releaseType: release

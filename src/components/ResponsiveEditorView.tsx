@@ -10,12 +10,14 @@ interface ResponsiveEditorViewProps {
   project: ProjectState;
   activePage: SitemapPage;
   dispatch: React.Dispatch<StudioAction>;
+  onContinueToPrototype: () => void;
 }
 
 export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
   project,
   activePage,
   dispatch,
+  onContinueToPrototype,
 }) => {
   const [viewMode, setViewMode] = useState<'simultaneous' | BreakpointMode>('simultaneous');
   const [selectedElId, setSelectedElId] = useState<string>(activePage.elements[0]?.id || '');
@@ -66,14 +68,32 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
           <div
             role="alert"
             style={{ width: widthPx }}
-            className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] leading-snug"
+            className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] leading-snug space-y-2"
           >
-            {SOMALI_ERROR_MESSAGES.responsiveOverflow(
-              overflowIssue.name,
-              (bp !== 'desktop' ? overflowIssue.responsiveOverrides?.[bp]?.width : undefined) ?? overflowIssue.frame.width,
-              label,
-              widthPx
-            ).message}
+            <div>
+              {SOMALI_ERROR_MESSAGES.responsiveOverflow(
+                overflowIssue.name,
+                (bp !== 'desktop' ? overflowIssue.responsiveOverrides?.[bp]?.width : undefined) ?? overflowIssue.frame.width,
+                label,
+                widthPx
+              ).message}
+            </div>
+            {bp !== 'desktop' && (
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'UPDATE_RESPONSIVE_OVERRIDE',
+                    id: overflowIssue.id,
+                    breakpoint: bp,
+                    patch: { width: undefined, padding: 14, gridCols: 1 },
+                  })
+                }
+                className="px-2.5 py-1 rounded bg-amber-900 text-white text-[11px] font-semibold hover:bg-amber-800"
+              >
+                Auto-Fit to {label}
+              </button>
+            )}
           </div>
         )}
 
@@ -323,6 +343,16 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
               </div>
             </div>
           )}
+        </div>
+
+        <div className="p-4 border-t border-slate-200 bg-slate-50 shrink-0">
+          <button
+            type="button"
+            onClick={onContinueToPrototype}
+            className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+          >
+            Test Interactive Prototype →
+          </button>
         </div>
       </aside>
 

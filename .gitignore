@@ -1,7 +1,14 @@
 node_modules/
 build/
 dist/
+dist-electron/
+release-builds/
 coverage/
+android/app/build/
+android/.gradle/
+android/build/
+*.keystore
+*.jks
 .DS_Store
 *.log
 .env*

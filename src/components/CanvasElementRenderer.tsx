@@ -60,6 +60,13 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const [lastImgUrl, setLastImgUrl] = useState<string | undefined>(element.content.imageUrl);
+
+  if (element.content.imageUrl !== lastImgUrl) {
+    setLastImgUrl(element.content.imageUrl);
+    if (imgError) setImgError(false);
+  }
 
   const isDark = designSystem.themeMode === 'dark' || designSystem.visualStyles.includes('dark_ui');
   const isGlass = designSystem.visualStyles.includes('glassmorphism');
@@ -122,6 +129,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
       ? `0 0 0 2px ${designSystem.primaryColor}40, 0 8px 20px -4px ${designSystem.primaryColor}45`
       : baseShadow;
 
+  const resolvedFontFamily = element.appearance.fontFamilyOverride || designSystem.fontFamily;
   const containerStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
@@ -134,9 +142,12 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
     boxShadow,
     opacity: element.appearance.opacity,
     padding,
-    fontFamily: `"${designSystem.fontFamily}", system-ui, sans-serif`,
+    fontFamily: `"${resolvedFontFamily}", system-ui, sans-serif`,
     fontSize,
     fontWeight: Number(element.appearance.fontWeight),
+    lineHeight: element.appearance.lineHeight ?? 1.45,
+    letterSpacing:
+      element.appearance.letterSpacing !== undefined ? `${element.appearance.letterSpacing}em` : undefined,
     textAlign: element.appearance.textAlign,
     backdropFilter: isGlass ? 'blur(14px)' : undefined,
     transform: hoverTransform,
@@ -585,10 +596,12 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   }
 
   if (element.type === 'image') {
+    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && !imgError;
     return (
       <div
         style={{
           ...containerStyle,
+          padding: hasValidImage ? 0 : containerStyle.padding,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -596,8 +609,26 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
           background: `linear-gradient(135deg, ${designSystem.primaryColor}22, ${designSystem.accentColor}22)`,
         }}
       >
-        <div className="text-xs font-semibold">{element.content.title}</div>
-        <div className="text-[11px] opacity-70 mt-1">{element.content.subtitle || 'Media Frame'}</div>
+        {hasValidImage ? (
+          <img
+            src={element.content.imageUrl}
+            alt={element.content.title || 'Canvas media frame'}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full block"
+            style={{
+              objectFit: element.appearance.objectFit,
+              objectPosition: element.appearance.objectPosition || 'center',
+            }}
+          />
+        ) : (
+          <>
+            <div className="text-xs font-semibold text-center px-3">{element.content.title}</div>
+            <div className="text-[11px] opacity-70 mt-1 text-center px-3">
+              {element.content.subtitle || 'Media Frame'}
+            </div>
+          </>
+        )}
       </div>
     );
   }

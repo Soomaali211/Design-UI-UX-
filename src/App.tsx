@@ -1,34 +1,44 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { RELEASE_CONFIG } from './config/releaseConfig';
 import { AiDesignAssistantDrawer } from './components/AiDesignAssistantDrawer';
 import { ApprovalHandoffView } from './components/ApprovalHandoffView';
-import { ProjectPlannerView } from './components/ProjectPlannerView';
-import { PrototypeModeView } from './components/PrototypeModeView';
-import { ResponsiveEditorView } from './components/ResponsiveEditorView';
-import { SitemapBuilderView } from './components/SitemapBuilderView';
-import { TopStudioBar } from './components/TopStudioBar';
+import { NewProjectHubView } from './components/NewProjectHubView';
+import { SettingsModal, SettingsModalTab } from './components/SettingsModal';
 import { VisualCanvasEditor } from './components/VisualCanvasEditor';
-import { WireframeDesignerView } from './components/WireframeDesignerView';
-import { ProjectState, SavedProjectSummary, StudioWorkspaceTab } from './types/studio';
-import { createDefaultProject, uid } from './utils/defaults';
+import { CodeStudioWorkspace } from './components/code/CodeStudioWorkspace';
+import { GisCanvasWorkspace } from './components/gis/GisCanvasWorkspace';
 import {
-  deleteSavedProject,
+  AppSettingsConfig,
+  ProjectState,
+  SavedProjectSummary,
+  UpdateStateSnapshot,
+  WorkspaceState,
+} from './types/studio';
+import { CreateStarterOptions, createStarterProject } from './utils/defaults';
+import {
+  deleteProjectPersistent,
+  duplicateProjectPersistent,
+  getDefaultAppSettings,
+  listProjectsPersistent,
+  loadAppSettings,
+  loadProjectPersistent,
+  renameProjectPersistent,
+  saveAppSettings,
+  saveProjectPersistent,
+} from './utils/projectStorage';
+import {
   HistoryState,
   listSavedProjects,
   loadInitialProject,
-  loadProjectById,
-  saveProjectToStorage,
   studioReducer,
 } from './utils/studioReducer';
-
-const MOBILE_STAGE_TABS: { id: StudioWorkspaceTab; label: string }[] = [
-  { id: 'planner', label: '01 Plan' },
-  { id: 'sitemap', label: '02 Sitemap' },
-  { id: 'wireframe', label: '03 Wireframe' },
-  { id: 'design', label: '04 Canvas' },
-  { id: 'responsive', label: '05 Responsive' },
-  { id: 'prototype', label: '06 Prototype' },
-  { id: 'handoff', label: '07 Handoff' },
-];
+import {
+  checkForUpdatesUnified,
+  createInitialUpdateState,
+  detectRuntimePlatform,
+} from './utils/updateManager';
+import { getDefaultWorkspaceState, loadWorkspaceState, saveWorkspaceState } from './utils/workspaceState';
 
 export default function App() {
   const [history, dispatch] = useReducer(studioReducer, undefined, (): HistoryState => {
@@ -42,193 +52,292 @@ export default function App() {
     };
   });
 
-  const [activeTab, setActiveTab] = useState<StudioWorkspaceTab>('design');
+  // Core flow: New Project -> Canvas -> Design Workflow (no intermediate dashboards/step pages)
+  const [screen, setScreen] = useState<'new_project' | 'canvas'>('new_project');
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspaceState());
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>(() => listSavedProjects());
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('application');
+  const [appSettings, setAppSettings] = useState<AppSettingsConfig>(() => getDefaultAppSettings());
+  const [updateState, setUpdateState] = useState<UpdateStateSnapshot>(() =>
+    createInitialUpdateState(RELEASE_CONFIG.version)
+  );
   const [saveFlash, setSaveFlash] = useState(false);
+  const hydratedRef = useRef(false);
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
+  const isCodeProject = project.metadata.applicationType === 'code' || Boolean(project.codeProject);
+  const isGisProject = project.metadata.applicationType === 'gis' || Boolean(project.gis);
 
-  // Auto-persist active project locally
+  const refreshSavedProjects = useCallback(async () => {
+    const list = await listProjectsPersistent();
+    setSavedProjects(list);
+  }, []);
+
+  // Hydrate persistent native/IndexedDB project catalog & app settings on startup
   useEffect(() => {
-    saveProjectToStorage(project);
-    setSavedProjects(listSavedProjects());
-  }, [project]);
+    let cancelled = false;
+    void (async () => {
+      const [loadedSettings, persistentList] = await Promise.all([
+        loadAppSettings(),
+        listProjectsPersistent(),
+      ]);
+      if (cancelled) return;
+      setAppSettings(loadedSettings);
+      if (persistentList.length > 0) {
+        setSavedProjects(persistentList);
+        const latestFull = await loadProjectPersistent(persistentList[0].id);
+        if (!cancelled && latestFull) {
+          dispatch({ type: 'LOAD_PROJECT', project: latestFull });
+        }
+      } else {
+        await saveProjectPersistent(project);
+        if (!cancelled) await refreshSavedProjects();
+      }
+      hydratedRef.current = true;
+
+      if (loadedSettings.autoCheckUpdates) {
+        const plat = detectRuntimePlatform();
+        if (plat !== 'web') {
+          const checked = await checkForUpdatesUnified(
+            RELEASE_CONFIG.version,
+            loadedSettings.githubOwner,
+            loadedSettings.githubRepo,
+            plat
+          );
+          if (!cancelled) setUpdateState(checked);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-persist active project across local cache, IndexedDB, Electron %APPDATA%, and Android Data dir
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    void saveProjectPersistent(project).then(() => refreshSavedProjects());
+  }, [project, refreshSavedProjects]);
+
+  // Persist workspace panel state independently of project
+  useEffect(() => {
+    saveWorkspaceState(workspace);
+  }, [workspace]);
+
+  const handleOpenSettings = (tab: SettingsModalTab = 'application') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
+  const handleUpdateSettings = (next: AppSettingsConfig) => {
+    setAppSettings(next);
+    void saveAppSettings(next);
+  };
+
+  const handleUpdateWorkspace = (patch: Partial<WorkspaceState>) => {
+    setWorkspace((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleRestoreDefaultWorkspace = () => {
+    const width = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    setWorkspace(getDefaultWorkspaceState(width));
+  };
 
   const handleManualSave = () => {
-    saveProjectToStorage(project);
-    setSavedProjects(listSavedProjects());
+    void saveProjectPersistent(project).then(() => refreshSavedProjects());
     setSaveFlash(true);
     setTimeout(() => setSaveFlash(false), 1600);
   };
 
-  const handleNewProject = () => {
-    const fresh = createDefaultProject();
-    const id = uid('proj');
-    const named: ProjectState = {
-      ...fresh,
-      metadata: {
-        ...fresh.metadata,
-        id,
-        name: `New Web App ${savedProjects.length + 1}`,
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    saveProjectToStorage(named);
-    dispatch({ type: 'LOAD_PROJECT', project: named });
-    setSavedProjects(listSavedProjects());
-    setActiveTab('planner');
+  const handleCreateConfiguredProject = (options: CreateStarterOptions) => {
+    const created = createStarterProject({
+      ...options,
+      projectNumber: options.projectNumber ?? savedProjects.length + 1,
+    });
+    void saveProjectPersistent(created).then(() => refreshSavedProjects());
+    dispatch({ type: 'LOAD_PROJECT', project: created });
+    setWorkspace((prev) => ({
+      ...prev,
+      previewMode: 'canvas',
+      canvasMode: 'design',
+      bottomFullscreen: 'none',
+      selectionTarget: 'canvas',
+    }));
+    setScreen('canvas');
   };
 
-  const handleLoadProject = (id: string) => {
-    const loaded = loadProjectById(id);
-    if (loaded) {
-      dispatch({ type: 'LOAD_PROJECT', project: loaded });
+  const handleOpenExistingProject = (id: string) => {
+    void loadProjectPersistent(id).then((loaded) => {
+      if (loaded) {
+        dispatch({ type: 'LOAD_PROJECT', project: loaded });
+        setWorkspace((prev) => ({
+          ...prev,
+          previewMode: 'canvas',
+          bottomFullscreen: 'none',
+          selectionTarget: 'canvas',
+        }));
+        setScreen('canvas');
+      }
+    });
+  };
+
+  const handleRenameSavedProject = async (id: string, nextName: string) => {
+    const updated = await renameProjectPersistent(id, nextName);
+    if (updated && updated.metadata.id === project.metadata.id) {
+      dispatch({ type: 'UPDATE_METADATA', patch: { name: updated.metadata.name } });
     }
+    await refreshSavedProjects();
   };
 
-  const handleDeleteSavedProject = (id: string) => {
-    deleteSavedProject(id);
-    setSavedProjects(listSavedProjects());
+  const handleDuplicateSavedProject = async (id: string) => {
+    await duplicateProjectPersistent(id);
+    await refreshSavedProjects();
+  };
+
+  const handleDeleteSavedProject = async (id: string) => {
+    await deleteProjectPersistent(id);
+    await refreshSavedProjects();
+  };
+
+  const handleImportCrossPlatformBundle = async (loaded: ProjectState) => {
+    await saveProjectPersistent(loaded);
+    dispatch({ type: 'LOAD_PROJECT', project: loaded });
+    await refreshSavedProjects();
+    setScreen('canvas');
   };
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-slate-100 text-slate-900">
-      <TopStudioBar
-        project={project}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        canUndo={history.past.length > 0}
-        canRedo={history.future.length > 0}
-        onUndo={() => dispatch({ type: 'UNDO' })}
-        onRedo={() => dispatch({ type: 'REDO' })}
-        savedProjects={savedProjects}
-        onSaveProject={handleManualSave}
-        onLoadProject={handleLoadProject}
-        onNewProject={handleNewProject}
-        onDeleteSavedProject={handleDeleteSavedProject}
-        onToggleAiDrawer={() => setAiDrawerOpen((v) => !v)}
-        aiDrawerOpen={aiDrawerOpen}
-        saveFlash={saveFlash}
-      />
-
-      {/* Compact Stage Navigation below xl */}
-      <div className="xl:hidden bg-slate-900 border-b border-slate-800 px-3 py-1.5 flex items-center gap-1 overflow-x-auto studio-scroll shrink-0">
-        {MOBILE_STAGE_TABS.map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            onClick={() => setActiveTab(tb.id)}
-            className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap shrink-0 ${
-              activeTab === tb.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Main Studio Stage */}
       <main className="flex-1 min-h-0 overflow-hidden relative">
-        {activeTab === 'planner' && (
-          <ProjectPlannerView
-            metadata={project.metadata}
-            pageCount={project.pages.length}
-            onUpdate={(patch) => dispatch({ type: 'UPDATE_METADATA', patch })}
-            onApplyPlanToSitemap={() => dispatch({ type: 'APPLY_PLAN_TO_SITEMAP' })}
-            onContinueToSitemap={() => setActiveTab('sitemap')}
+        {screen === 'new_project' ? (
+          <NewProjectHubView
+            activeProjectId={project.metadata.id}
+            savedProjects={savedProjects}
+            onCreateProject={handleCreateConfiguredProject}
+            onOpenExistingProject={handleOpenExistingProject}
+            onResumeCurrentCanvas={() => setScreen('canvas')}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenSettings={handleOpenSettings}
+            onImportCrossPlatformBundle={handleImportCrossPlatformBundle}
           />
-        )}
-
-        {activeTab === 'sitemap' && (
-          <SitemapBuilderView
-            pages={project.pages}
-            activePageId={activePage.id}
-            onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
-            onAddPage={(name, parentId) => dispatch({ type: 'ADD_PAGE', name, parentId })}
-            onUpdatePage={(pageId, patch) => dispatch({ type: 'UPDATE_PAGE', pageId, patch })}
-            onDuplicatePage={(pageId) => dispatch({ type: 'DUPLICATE_PAGE', pageId })}
-            onDeletePage={(pageId) => dispatch({ type: 'DELETE_PAGE', pageId })}
-            onTogglePageLink={(fromPageId, toPageId) => dispatch({ type: 'TOGGLE_PAGE_LINK', fromPageId, toPageId })}
-            onOpenWireframe={(pageId) => {
-              dispatch({ type: 'SET_ACTIVE_PAGE', pageId });
-              setActiveTab('wireframe');
-            }}
+        ) : isCodeProject && project.codeProject ? (
+          <CodeStudioWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
           />
-        )}
-
-        {activeTab === 'wireframe' && (
-          <WireframeDesignerView
-            pages={project.pages}
-            activePage={activePage}
-            designSystem={project.designSystem}
-            onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
-            onApplyTemplate={(pageId, templateId) => dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId, templateId })}
-            onAddBlock={(elementType) => dispatch({ type: 'ADD_ELEMENT', elementType })}
-            onReorderElements={(pageId, fromIndex, toIndex) =>
-              dispatch({ type: 'REORDER_PAGE_ELEMENTS', pageId, fromIndex, toIndex })
-            }
-            onDeleteElement={(id) => {
-              dispatch({ type: 'SELECT_ELEMENTS', ids: [id] });
-              dispatch({ type: 'DELETE_SELECTED' });
-            }}
-            onContinueToCanvas={() => setActiveTab('design')}
+        ) : isGisProject && project.gis ? (
+          <GisCanvasWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
           />
-        )}
-
-        {activeTab === 'design' && (
+        ) : (
           <VisualCanvasEditor
             project={project}
             activePage={activePage}
             selectedIds={history.selectedIds}
             hasClipboard={history.clipboard.length > 0}
+            workspace={workspace}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            aiDrawerOpen={aiDrawerOpen}
             dispatch={dispatch}
+            onUpdateWorkspace={handleUpdateWorkspace}
+            onRestoreDefaultWorkspace={handleRestoreDefaultWorkspace}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onToggleAiDrawer={() => setAiDrawerOpen((v) => !v)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
           />
         )}
 
-        {activeTab === 'responsive' && (
-          <ResponsiveEditorView project={project} activePage={activePage} dispatch={dispatch} />
+        {/* Validate & Code Handoff Overlay Modal */}
+        {handoffOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex flex-col">
+            <div className="h-12 px-4 bg-slate-950 text-white border-b border-slate-800 flex items-center justify-between shrink-0">
+              <span className="font-display font-bold text-sm truncate">
+                Validate &amp; Development Handoff · {project.metadata.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setHandoffOpen(false)}
+                className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Return to Canvas</span>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden bg-slate-100">
+              <ApprovalHandoffView
+                project={project}
+                onUpdateApproval={(patch) => dispatch({ type: 'UPDATE_APPROVAL', patch })}
+                onImportProjectJson={(loaded) => {
+                  void handleImportCrossPlatformBundle(loaded);
+                  setHandoffOpen(false);
+                }}
+              />
+            </div>
+          </div>
         )}
 
-        {activeTab === 'prototype' && (
-          <PrototypeModeView
+        {!isCodeProject && !isGisProject && (
+          <AiDesignAssistantDrawer
+            open={aiDrawerOpen}
+            onClose={() => setAiDrawerOpen(false)}
             project={project}
-            onExitToDesign={() => setActiveTab('design')}
-            onMarkTested={() => {
-              if (!project.approval.checklist.prototypeTested) {
-                dispatch({
-                  type: 'UPDATE_APPROVAL',
-                  patch: {
-                    checklist: { ...project.approval.checklist, prototypeTested: true },
-                  },
-                });
-              }
-            }}
+            activePage={activePage}
+            selectedIds={history.selectedIds}
+            onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
           />
         )}
 
-        {activeTab === 'handoff' && (
-          <ApprovalHandoffView
-            project={project}
-            onUpdateApproval={(patch) => dispatch({ type: 'UPDATE_APPROVAL', patch })}
-            onImportProjectJson={(loaded) => {
-              saveProjectToStorage(loaded);
-              dispatch({ type: 'LOAD_PROJECT', project: loaded });
-              setSavedProjects(listSavedProjects());
-            }}
-          />
-        )}
-
-        <AiDesignAssistantDrawer
-          open={aiDrawerOpen}
-          onClose={() => setAiDrawerOpen(false)}
-          project={project}
-          activePage={activePage}
-          selectedIds={history.selectedIds}
-          onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
+        <SettingsModal
+          open={settingsOpen}
+          initialTab={settingsTab}
+          activeProjectId={project.metadata.id}
+          savedProjects={savedProjects}
+          settings={appSettings}
+          updateState={updateState}
+          onUpdateSettings={handleUpdateSettings}
+          onUpdateStateChange={setUpdateState}
+          onOpenProject={handleOpenExistingProject}
+          onRenameProject={handleRenameSavedProject}
+          onDuplicateProject={handleDuplicateSavedProject}
+          onDeleteProject={handleDeleteSavedProject}
+          onImportProjectState={handleImportCrossPlatformBundle}
+          onClose={() => setSettingsOpen(false)}
         />
       </main>
     </div>
   );
 }
+

@@ -121,7 +121,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
       );
       return;
     }
-    if (project.pages.every((p) => p.elements.length === 0)) {
+    if (!project.codeProject && project.pages.every((p) => p.elements.length === 0)) {
       setApprovalError(
         SOMALI_ERROR_MESSAGES.exportIncompleteProject('Bogagga mashruucu wax qayb ah ma laha (0 elements).').message
       );

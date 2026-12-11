@@ -1,12 +1,15 @@
 import {
   BaseDesignSystem,
   CanvasElement,
+  CodeProjectConfig,
   DesignSystemConfig,
   ElementType,
+  GISProjectConfig,
   ProjectState,
   ReusableComponent,
   SitemapPage,
 } from '../types/studio';
+import { createStarterGisConfig, gid } from './gisDefaults';
 
 export const DESIGN_SYSTEM_PRESETS: Record<
   BaseDesignSystem,
@@ -529,6 +532,10 @@ export function createDefaultProject(): ProjectState {
       requiredFeatures: ['Multi-page navigation', 'Interactive KPI analytics', 'Validated forms', 'Pricing matrix', 'Search filtering'],
       requiredPages: ['Home', 'Analytics', 'Pricing', 'Settings'],
       strategy: 'responsive',
+      targetPlatform: 'web',
+      orientation: 'landscape',
+      selectedLayout: 'SaaS Multi-Page',
+      startingPoint: 'template',
       updatedAt: new Date().toISOString(),
     },
     designSystem: ds,
@@ -546,6 +553,776 @@ export function createDefaultProject(): ProjectState {
         responsiveChecked: false,
         prototypeTested: false,
       },
+    },
+  };
+}
+
+export type StarterProjectTemplate = 'saas_landing' | 'dashboard' | 'storefront' | 'portfolio' | 'gis' | 'blank' | 'code';
+
+export interface CreateStarterOptions {
+  template: StarterProjectTemplate;
+  projectNumber?: number;
+  name?: string;
+  description?: string;
+  baseSystem?: BaseDesignSystem;
+  themeMode?: 'light' | 'dark';
+  primaryColor?: string;
+  strategy?: 'desktop-first' | 'mobile-first' | 'responsive';
+  targetPlatform?: 'web' | 'desktop' | 'mobile' | 'cross-platform';
+  orientation?: 'landscape' | 'portrait';
+  selectedLayout?: string;
+  startingPoint?: 'template' | 'blank' | 'ai';
+  aiPrompt?: string;
+  gisOptions?: Partial<GISProjectConfig>;
+  codeProjectConfig?: CodeProjectConfig;
+}
+
+function adaptElementsForOrientation(elements: CanvasElement[], orientation: 'landscape' | 'portrait'): CanvasElement[] {
+  if (orientation === 'landscape') return elements;
+  let curY = 20;
+  return elements.map((el) => {
+    const w = 440;
+    const h = el.type === 'header' || el.type === 'navbar' ? 60 : Math.min(260, el.frame.height);
+    const adapted: CanvasElement = {
+      ...el,
+      frame: { x: 20, y: curY, width: w, height: h },
+      layout: {
+        ...el.layout,
+        gridCols: el.type === 'grid' || el.type === 'pricing' ? 1 : el.layout.gridCols,
+        flexDirection: el.type === 'header' || el.type === 'navbar' ? 'row' : 'column',
+      },
+    };
+    curY += h + 14;
+    return adapted;
+  });
+}
+
+export function createStarterProject(
+  templateOrOpts: StarterProjectTemplate | CreateStarterOptions = 'saas_landing',
+  projectNumberArg = 1
+): ProjectState {
+  const opts: CreateStarterOptions =
+    typeof templateOrOpts === 'string'
+      ? { template: templateOrOpts, projectNumber: projectNumberArg }
+      : templateOrOpts;
+
+  const isGisTemplate = opts.template === 'gis';
+  const startingPoint = opts.startingPoint ?? (opts.template === 'blank' ? 'blank' : 'template');
+  const template: StarterProjectTemplate = !isGisTemplate && startingPoint === 'blank' ? 'blank' : opts.template;
+  const projectNumber = opts.projectNumber ?? 1;
+  const baseSystem = opts.baseSystem ?? (template === 'dashboard' ? 'fluent2' : 'material3');
+  const presetDefaults = DESIGN_SYSTEM_PRESETS[baseSystem]?.defaults || {};
+  const themeMode = opts.themeMode ?? 'light';
+  const targetPlatform = opts.targetPlatform ?? (opts.orientation === 'portrait' ? 'mobile' : 'web');
+  const orientation = opts.orientation ?? (targetPlatform === 'mobile' ? 'portrait' : 'landscape');
+  const desktopMaxWidth = orientation === 'portrait' ? 480 : 1120;
+  const primaryColor =
+    opts.primaryColor ??
+    (template === 'storefront' || isGisTemplate
+      ? '#0F766E'
+      : template === 'portfolio'
+      ? '#7C3AED'
+      : presetDefaults.primaryColor || '#2563EB');
+
+  const ds: DesignSystemConfig = {
+    baseSystem,
+    visualStyles: themeMode === 'dark' ? ['minimalism', 'dark_ui'] : ['minimalism'],
+    themeMode,
+    fontFamily: presetDefaults.fontFamily || 'Plus Jakarta Sans',
+    fontScale: 'default',
+    primaryColor,
+    secondaryColor: presetDefaults.secondaryColor || '#475569',
+    accentColor: presetDefaults.accentColor || '#0D9488',
+    radius: presetDefaults.radius ?? (template === 'dashboard' ? 8 : 12),
+    shadow: presetDefaults.shadow ?? 'subtle',
+    spacingUnit: presetDefaults.spacingUnit ?? 8,
+  };
+
+  const strategy = opts.strategy ?? (targetPlatform === 'mobile' ? 'mobile-first' : 'responsive');
+  const selectedLayout =
+    opts.selectedLayout ||
+    (isGisTemplate
+      ? opts.gisOptions?.mapLayout || 'map_first'
+      : template === 'dashboard'
+      ? 'Sidebar + KPI Grid'
+      : template === 'storefront'
+      ? 'Storefront Catalog'
+      : template === 'portfolio'
+      ? 'Editorial Showcase'
+      : template === 'blank'
+      ? 'Blank Canvas'
+      : 'SaaS Multi-Page');
+
+  if (opts.template === 'code' && opts.codeProjectConfig) {
+    const cp = opts.codeProjectConfig;
+    const analysis = cp.analysis;
+    const mainPage: SitemapPage = {
+      id: uid('page'),
+      name: analysis.routes[0]?.label || 'App Root',
+      slug: analysis.routes[0]?.path || '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: `Imported ${analysis.frameworkLabel} entry view.`,
+      wireframeTemplate: 'blank',
+      linksTo: [],
+      sitemapPos: { x: 240, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: 1440, padding: 24 },
+      },
+      elements: [],
+      comments: [],
+    };
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: opts.name?.trim() || analysis.packageName || `Imported Code App ${projectNumber}`,
+        description:
+          opts.description?.trim() ||
+          `${analysis.frameworkLabel} codebase (${analysis.fileCount} files, ${analysis.buildTool}).`,
+        category: `Code Import · ${analysis.frameworkLabel}`,
+        applicationType: 'code',
+        targetAudience: 'Developers & Product Designers',
+        userRoles: ['Developer', 'Designer'],
+        objectives: [
+          'Execute original source code in isolated live runtime',
+          'Keep Design Canvas, Code Editor, and Properties Inspector synchronized',
+        ],
+        requiredFeatures: [analysis.frameworkLabel, analysis.buildTool, ...analysis.cssFrameworks].slice(0, 6),
+        requiredPages: analysis.routes.map((r) => r.label || r.path),
+        strategy: 'responsive',
+        targetPlatform: 'web',
+        orientation: 'landscape',
+        selectedLayout: 'Live Code Runtime',
+        startingPoint: 'template',
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [mainPage],
+      activePageId: mainPage.id,
+      reusableComponents: [],
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: true, sitemapVerified: true, responsiveChecked: false, prototypeTested: false },
+      },
+      codeProject: cp,
+    };
+  }
+
+  if (isGisTemplate) {
+    const gisConfig = createStarterGisConfig(opts.gisOptions);
+    if (startingPoint === 'blank') {
+      gisConfig.layers = [
+        {
+          id: gid('layer'),
+          name: 'Field Features',
+          description: 'Empty spatial layer ready for drawing or GeoJSON import.',
+          geometryType: 'Point',
+          visible: true,
+          opacity: 1,
+          zIndex: 1,
+          style: {
+            fillColor: primaryColor,
+            strokeColor: '#FFFFFF',
+            strokeWidth: 2,
+            radius: 8,
+          },
+          features: [],
+        },
+      ];
+    }
+
+    const mapPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Interactive Map',
+      slug: '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: 'Primary Map-First spatial workspace and feature editing canvas.',
+      wireframeTemplate: 'blank',
+      linksTo: [],
+      sitemapPos: { x: 240, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 12 },
+        tablet: { stackVertical: false, padding: 16 },
+        desktop: { maxWidth: 1440, padding: 16 },
+      },
+      elements: [],
+      comments: [],
+    };
+    const attrPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Attribute Explorer',
+      slug: '/attributes',
+      parentId: mapPage.id,
+      order: 1,
+      showInNav: true,
+      description: 'Tabular inspection and geospatial validation screen.',
+      wireframeTemplate: 'blank',
+      linksTo: [mapPage.id],
+      sitemapPos: { x: 240, y: 240 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 12 },
+        tablet: { stackVertical: false, padding: 16 },
+        desktop: { maxWidth: 1440, padding: 16 },
+      },
+      elements: [],
+      comments: [],
+    };
+    mapPage.linksTo = [attrPage.id];
+
+    const resolvedPlatform =
+      gisConfig.gisApplicationType === 'mobile_gis'
+        ? 'mobile'
+        : gisConfig.gisApplicationType === 'desktop_gis'
+        ? 'desktop'
+        : gisConfig.gisApplicationType === 'cross_platform_gis'
+        ? 'cross-platform'
+        : 'web';
+
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: opts.name?.trim() || `GIS Map App ${projectNumber}`,
+        description:
+          opts.description?.trim() ||
+          'Map-first applications for geospatial data, spatial analysis, land management, field surveys, mapping and location-based services.',
+        category: 'GIS & Mapping Application',
+        applicationType: 'gis',
+        targetAudience: 'GIS Analysts, Surveyors & Field Operations',
+        userRoles: ['GIS Analyst', 'Field Surveyor', 'Viewer'],
+        objectives: [
+          'Provide Map-First spatial visualization and editing',
+          'Keep layers, attributes, and coordinates synchronized',
+        ],
+        requiredFeatures: gisConfig.enabledGISFeatures.map((f) => f.replace(/_/g, ' ')),
+        requiredPages: ['Interactive Map', 'Attribute Explorer'],
+        strategy: gisConfig.gisApplicationType === 'mobile_gis' ? 'mobile-first' : 'responsive',
+        targetPlatform: resolvedPlatform,
+        orientation: gisConfig.gisApplicationType === 'mobile_gis' ? 'portrait' : orientation,
+        selectedLayout: gisConfig.mapLayout,
+        startingPoint,
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [mapPage, attrPage],
+      activePageId: mapPage.id,
+      reusableComponents: [],
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+      gis: gisConfig,
+    };
+  }
+
+  if (startingPoint === 'ai') {
+    const promptLower = (opts.aiPrompt || opts.description || opts.name || '').toLowerCase();
+    const inferredTpl: StarterProjectTemplate =
+      promptLower.includes('shop') || promptLower.includes('store') || promptLower.includes('dukaan')
+        ? 'storefront'
+        : promptLower.includes('dash') || promptLower.includes('admin') || promptLower.includes('analytics') || promptLower.includes('xisaab')
+        ? 'dashboard'
+        : promptLower.includes('port') || promptLower.includes('blog')
+        ? 'portfolio'
+        : template === 'blank'
+        ? 'saas_landing'
+        : template;
+    const baseElems = buildWireframeTemplateElements(inferredTpl, ds);
+    const titlePrefix = opts.name?.trim() || 'AI Studio App';
+    const personalizedElems = adaptElementsForOrientation(
+      baseElems.map((el) =>
+        el.type === 'hero'
+          ? {
+              ...el,
+              content: {
+                ...el.content,
+                title: `${titlePrefix} — Designed for ${targetPlatform === 'mobile' ? 'Mobile Clarity' : 'Modern Workflows'}`,
+                subtitle: opts.aiPrompt?.trim() || opts.description?.trim() || el.content.subtitle,
+              },
+            }
+          : el.type === 'header' || el.type === 'navbar'
+          ? { ...el, content: { ...el.content, title: titlePrefix } }
+          : el
+      ),
+      orientation
+    );
+
+    const mainPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Home',
+      slug: '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: opts.aiPrompt?.trim() || 'AI-scaffolded initial screen layout.',
+      wireframeTemplate: inferredTpl,
+      linksTo: [],
+      sitemapPos: { x: 220, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: orientation === 'portrait' ? 20 : 32 },
+      },
+      elements: personalizedElems,
+      comments: [],
+    };
+    const secondaryPage: SitemapPage = {
+      id: uid('page'),
+      name: inferredTpl === 'storefront' ? 'Catalog' : inferredTpl === 'dashboard' ? 'Reports' : 'Workspace',
+      slug: inferredTpl === 'storefront' ? '/catalog' : inferredTpl === 'dashboard' ? '/reports' : '/workspace',
+      parentId: mainPage.id,
+      order: 1,
+      showInNav: true,
+      description: 'Secondary screen generated for user journey continuity.',
+      wireframeTemplate: inferredTpl === 'dashboard' ? 'dashboard' : 'blank',
+      linksTo: [mainPage.id],
+      sitemapPos: { x: 220, y: 240 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: orientation === 'portrait' ? 20 : 32 },
+      },
+      elements: adaptElementsForOrientation(
+        [
+          createElementFromType('navbar', { name: 'Top Bar', frame: { x: 24, y: 20, width: 1072, height: 64 }, content: { title: titlePrefix, buttonText: 'Back' } }, ds, 1),
+          createElementFromType(inferredTpl === 'dashboard' ? 'chart' : 'grid', { name: 'Primary Section', frame: { x: 24, y: 104, width: 1072, height: 260 } }, ds, 2),
+          createElementFromType('form', { name: 'Interactive Action', frame: { x: 24, y: 384, width: 560, height: 280 } }, ds, 3),
+        ],
+        orientation
+      ),
+      comments: [],
+    };
+    mainPage.linksTo = [secondaryPage.id];
+
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: titlePrefix,
+        description: opts.description?.trim() || opts.aiPrompt?.trim() || 'AI generated application layout.',
+        category: inferredTpl === 'dashboard' ? 'SaaS / Analytics Platform' : inferredTpl === 'storefront' ? 'E-Commerce Storefront' : 'Web Application',
+        targetAudience: 'End Users & Product Teams',
+        userRoles: ['Admin', 'User'],
+        objectives: ['Validate user journey on Canvas', 'Refine layout and export code'],
+        requiredFeatures: ['Responsive screens', 'Interactive flow'],
+        requiredPages: [mainPage.name, secondaryPage.name],
+        strategy,
+        targetPlatform,
+        orientation,
+        selectedLayout: `AI · ${selectedLayout}`,
+        startingPoint: 'ai',
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [mainPage, secondaryPage],
+      activePageId: mainPage.id,
+      reusableComponents: createStarterReusableComponents(ds),
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+    };
+  }
+
+  if (template === 'saas_landing') {
+    const base = createDefaultProject();
+    // Re-apply chosen design system tokens across pages if user customized theme/system
+    const styledPages = base.pages.map((p) => {
+      const rawElems =
+        p.wireframeTemplate === 'dashboard' || p.wireframeTemplate === 'saas_landing'
+          ? buildWireframeTemplateElements(p.wireframeTemplate, ds)
+          : p.elements.map((el) => ({
+              ...el,
+              appearance: {
+                ...el.appearance,
+                borderRadius: el.type === 'button' ? Math.max(ds.radius, 8) : ds.radius,
+                shadow: ds.shadow,
+                background:
+                  el.type === 'button' || el.type === 'modal_trigger'
+                    ? ds.primaryColor
+                    : themeMode === 'dark'
+                    ? '#131C31'
+                    : '#FFFFFF',
+                textColor:
+                  el.type === 'button' || el.type === 'modal_trigger'
+                    ? '#FFFFFF'
+                    : themeMode === 'dark'
+                    ? '#F1F5F9'
+                    : '#0F172A',
+                borderColor: themeMode === 'dark' ? '#24314D' : '#E2E8F0',
+              },
+            }));
+      return {
+        ...p,
+        responsiveSettings: {
+          ...p.responsiveSettings,
+          desktop: { ...p.responsiveSettings.desktop, maxWidth: desktopMaxWidth },
+        },
+        elements: adaptElementsForOrientation(rawElems, orientation),
+      };
+    });
+
+    return {
+      ...base,
+      designSystem: ds,
+      pages: styledPages,
+      reusableComponents: createStarterReusableComponents(ds),
+      metadata: {
+        ...base.metadata,
+        id: uid('proj'),
+        name: opts.name?.trim() || `SaaS Web App ${projectNumber}`,
+        description: opts.description?.trim() || base.metadata.description,
+        strategy,
+        targetPlatform,
+        orientation,
+        selectedLayout,
+        startingPoint,
+        updatedAt: new Date().toISOString(),
+      },
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+    };
+  }
+
+  if (template === 'dashboard') {
+    const overviewPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Overview',
+      slug: '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: 'Main KPI overview, search bar, chart, and operations table.',
+      wireframeTemplate: 'dashboard',
+      linksTo: [],
+      sitemapPos: { x: 240, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 20 },
+        desktop: { maxWidth: 1120, padding: 24 },
+      },
+      elements: buildWireframeTemplateElements('dashboard', ds),
+    };
+    const reportsPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Reports',
+      slug: '/reports',
+      parentId: overviewPage.id,
+      order: 1,
+      showInNav: true,
+      description: 'Detailed performance reports and exportable tables.',
+      wireframeTemplate: 'blank',
+      linksTo: [overviewPage.id],
+      sitemapPos: { x: 240, y: 240 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 20 },
+        desktop: { maxWidth: 1120, padding: 24 },
+      },
+      elements: [
+        createElementFromType('header', { name: 'Top App Bar', frame: { x: 24, y: 20, width: 1072, height: 68 } }, ds, 1),
+        createElementFromType('chart', { name: 'Performance Chart', frame: { x: 24, y: 108, width: 520, height: 260 } }, ds, 2),
+        createElementFromType('table', { name: 'Records Table', frame: { x: 564, y: 108, width: 532, height: 260 } }, ds, 3),
+      ],
+    };
+    overviewPage.linksTo = [reportsPage.id];
+
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: opts.name?.trim() || `Analytics Dashboard ${projectNumber}`,
+        description: opts.description?.trim() || 'Operational dashboard with KPI metrics, analytics charts, and service tables.',
+        category: 'SaaS / Analytics Platform',
+        targetAudience: 'Operations Teams & Managers',
+        userRoles: ['Admin', 'Analyst', 'Viewer'],
+        objectives: ['Track real-time KPIs cleanly', 'Keep mobile and desktop layouts clear'],
+        requiredFeatures: ['KPI Cards', 'Search Bar', 'Analytics Chart', 'Data Table'],
+        requiredPages: ['Overview', 'Reports'],
+        strategy,
+        targetPlatform,
+        orientation,
+        selectedLayout,
+        startingPoint,
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [overviewPage, reportsPage].map((pg) => ({
+        ...pg,
+        responsiveSettings: {
+          ...pg.responsiveSettings,
+          desktop: { ...pg.responsiveSettings.desktop, maxWidth: desktopMaxWidth },
+        },
+        elements: adaptElementsForOrientation(pg.elements, orientation),
+      })),
+      activePageId: overviewPage.id,
+      reusableComponents: createStarterReusableComponents(ds),
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+    };
+  }
+
+  if (template === 'storefront') {
+    const shopPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Shop',
+      slug: '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: 'Storefront hero and featured product catalog.',
+      wireframeTemplate: 'storefront',
+      linksTo: [],
+      sitemapPos: { x: 240, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: 32 },
+      },
+      elements: adaptElementsForOrientation(buildWireframeTemplateElements('storefront', ds), orientation),
+    };
+    const checkoutPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Contact & Order',
+      slug: '/order',
+      parentId: shopPage.id,
+      order: 1,
+      showInNav: true,
+      description: 'Customer inquiry and quick order form.',
+      wireframeTemplate: 'blank',
+      linksTo: [shopPage.id],
+      sitemapPos: { x: 240, y: 240 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: 32 },
+      },
+      elements: adaptElementsForOrientation(
+        [
+          createElementFromType('navbar', { name: 'Storefront Header', frame: { x: 24, y: 20, width: 1072, height: 64 } }, ds, 1),
+          createElementFromType('form', { name: 'Order Request Form', frame: { x: 24, y: 104, width: 540, height: 300 } }, ds, 2),
+          createElementFromType('footer', { name: 'Store Footer', frame: { x: 24, y: 428, width: 1072, height: 110 } }, ds, 3),
+        ],
+        orientation
+      ),
+    };
+    shopPage.linksTo = [checkoutPage.id];
+
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: opts.name?.trim() || `Storefront App ${projectNumber}`,
+        description: opts.description?.trim() || 'Clean product showcase and order request storefront.',
+        category: 'E-Commerce Storefront',
+        targetAudience: 'Online Shoppers',
+        userRoles: ['Customer', 'Store Manager'],
+        objectives: ['Showcase featured products clearly', 'Make mobile browsing effortless'],
+        requiredFeatures: ['Product Grid', 'Hero Banner', 'Order Form'],
+        requiredPages: ['Shop', 'Contact & Order'],
+        strategy,
+        targetPlatform,
+        orientation,
+        selectedLayout,
+        startingPoint,
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [shopPage, checkoutPage],
+      activePageId: shopPage.id,
+      reusableComponents: createStarterReusableComponents(ds),
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+    };
+  }
+
+  if (template === 'portfolio') {
+    const workPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Work & Bio',
+      slug: '/',
+      parentId: null,
+      order: 0,
+      showInNav: true,
+      description: 'Editorial showcase, featured case studies, and client contact.',
+      wireframeTemplate: 'saas_landing',
+      linksTo: [],
+      sitemapPos: { x: 240, y: 60 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: 32 },
+      },
+      elements: adaptElementsForOrientation(
+        [
+          createElementFromType('navbar', { name: 'Studio Navbar', frame: { x: 24, y: 20, width: 1072, height: 64 } }, ds, 1),
+          createElementFromType(
+            'hero',
+            {
+              name: 'Editorial Intro',
+              frame: { x: 24, y: 100, width: 1072, height: 230 },
+              content: {
+                title: 'Selected Digital Architecture & Product Case Studies',
+                subtitle: 'Crafting thoughtful web systems, interactive prototypes, and scalable UI foundations.',
+                buttonText: 'View Case Studies',
+              },
+            },
+            ds,
+            2
+          ),
+          createElementFromType(
+            'grid',
+            {
+              name: 'Featured Projects',
+              frame: { x: 24, y: 348, width: 1072, height: 220 },
+              content: { title: 'Featured Work', items: ['01 · Fintech Mobile App', '02 · Cloud Console', '03 · Retail Identity'] },
+            },
+            ds,
+            3
+          ),
+          createElementFromType('footer', { name: 'Portfolio Footer', frame: { x: 24, y: 586, width: 1072, height: 110 } }, ds, 4),
+        ],
+        orientation
+      ),
+    };
+    const contactPage: SitemapPage = {
+      id: uid('page'),
+      name: 'Contact',
+      slug: '/contact',
+      parentId: workPage.id,
+      order: 1,
+      showInNav: true,
+      description: 'Direct project inquiry form.',
+      wireframeTemplate: 'blank',
+      linksTo: [workPage.id],
+      sitemapPos: { x: 240, y: 240 },
+      responsiveSettings: {
+        mobile: { stackVertical: true, padding: 16 },
+        tablet: { stackVertical: false, padding: 24 },
+        desktop: { maxWidth: desktopMaxWidth, padding: 32 },
+      },
+      elements: adaptElementsForOrientation(
+        [
+          createElementFromType('navbar', { name: 'Studio Navbar', frame: { x: 24, y: 20, width: 1072, height: 64 } }, ds, 1),
+          createElementFromType('form', { name: 'Project Inquiry', frame: { x: 24, y: 104, width: 560, height: 300 } }, ds, 2),
+        ],
+        orientation
+      ),
+    };
+    workPage.linksTo = [contactPage.id];
+
+    return {
+      version: 2,
+      metadata: {
+        id: uid('proj'),
+        name: opts.name?.trim() || `Portfolio Studio ${projectNumber}`,
+        description: opts.description?.trim() || 'Editorial portfolio showcasing selected work, case studies, and inquiries.',
+        category: 'Editorial / Portfolio',
+        targetAudience: 'Clients & Hiring Teams',
+        userRoles: ['Visitor', 'Author'],
+        objectives: ['Present work clearly', 'Convert visitors via inquiry form'],
+        requiredFeatures: ['Case Study Grid', 'Hero Intro', 'Contact Form'],
+        requiredPages: ['Work & Bio', 'Contact'],
+        strategy,
+        targetPlatform,
+        orientation,
+        selectedLayout,
+        startingPoint,
+        updatedAt: new Date().toISOString(),
+      },
+      designSystem: ds,
+      pages: [workPage, contactPage],
+      activePageId: workPage.id,
+      reusableComponents: createStarterReusableComponents(ds),
+      approval: {
+        status: 'draft',
+        approvedBy: '',
+        approvedAt: null,
+        notes: '',
+        checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
+      },
+    };
+  }
+
+  // Blank canvas starter
+  const homePage: SitemapPage = {
+    id: uid('page'),
+    name: 'Home',
+    slug: '/',
+    parentId: null,
+    order: 0,
+    showInNav: true,
+    description: 'Clean starting page ready for custom components.',
+    wireframeTemplate: 'blank',
+    linksTo: [],
+    sitemapPos: { x: 240, y: 80 },
+    responsiveSettings: {
+      mobile: { stackVertical: true, padding: 16 },
+      tablet: { stackVertical: false, padding: 24 },
+      desktop: { maxWidth: desktopMaxWidth, padding: 32 },
+    },
+    elements: [],
+  };
+
+  return {
+    version: 2,
+    metadata: {
+      id: uid('proj'),
+      name: opts.name?.trim() || `Blank App ${projectNumber}`,
+      description: opts.description?.trim() || 'Clean custom web application starting from an empty canvas.',
+      category: 'SaaS / Analytics Platform',
+      targetAudience: 'General Web Users',
+      userRoles: ['User', 'Admin'],
+      objectives: ['Design a simple, focused layout'],
+      requiredFeatures: ['Custom Pages'],
+      requiredPages: ['Home'],
+      strategy,
+      targetPlatform,
+      orientation,
+      selectedLayout,
+      startingPoint,
+      updatedAt: new Date().toISOString(),
+    },
+    designSystem: ds,
+    pages: [homePage],
+    activePageId: homePage.id,
+    reusableComponents: createStarterReusableComponents(ds),
+    approval: {
+      status: 'draft',
+      approvedBy: '',
+      approvedAt: null,
+      notes: '',
+      checklist: { planReviewed: false, sitemapVerified: false, responsiveChecked: false, prototypeTested: false },
     },
   };
 }

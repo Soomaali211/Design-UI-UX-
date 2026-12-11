@@ -2,8 +2,13 @@ import {
   AiOperation,
   BreakpointMode,
   CanvasElement,
+  CodeFileEntry,
+  CodeProjectAnalysis,
   DesignSystemConfig,
   ElementType,
+  GISFeature,
+  GISLayer,
+  GISProjectConfig,
   ProjectState,
   ReusableComponent,
   SavedProjectSummary,
@@ -142,12 +147,13 @@ export type StudioAction =
   | { type: 'SET_ACTIVE_PAGE'; pageId: string }
   | { type: 'ADD_PAGE'; name?: string; template?: string; parentId?: string | null }
   | { type: 'UPDATE_PAGE'; pageId: string; patch: Partial<SitemapPage> }
+  | { type: 'REORDER_PAGE_LIST'; fromIndex: number; toIndex: number }
   | { type: 'DUPLICATE_PAGE'; pageId: string }
   | { type: 'DELETE_PAGE'; pageId: string }
   | { type: 'TOGGLE_PAGE_LINK'; fromPageId: string; toPageId: string }
   | { type: 'APPLY_WIREFRAME_TEMPLATE'; pageId: string; templateId: string }
   | { type: 'REORDER_PAGE_ELEMENTS'; pageId: string; fromIndex: number; toIndex: number }
-  | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number }
+  | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; overrides?: Partial<CanvasElement> }
   | { type: 'UPDATE_ELEMENTS'; ids: string[]; updater: (el: CanvasElement) => CanvasElement; skipHistory?: boolean }
   | { type: 'UPDATE_ELEMENT_FRAME'; id: string; frame: Partial<CanvasElement['frame']>; skipHistory?: boolean }
   | { type: 'UPDATE_RESPONSIVE_OVERRIDE'; id: string; breakpoint: Exclude<BreakpointMode, 'desktop'>; patch: Partial<CanvasElement['frame'] & CanvasElement['layout'] & CanvasElement['appearance']> }
@@ -161,11 +167,31 @@ export type StudioAction =
   | { type: 'UNGROUP_SELECTED' }
   | { type: 'LAYER_ORDER'; id: string; direction: 'front' | 'back' | 'forward' | 'backward' }
   | { type: 'NUDGE_SELECTED'; dx: number; dy: number }
+  | { type: 'ADD_COMMENT'; x: number; y: number; text: string }
+  | { type: 'UPDATE_COMMENT'; commentId: string; patch: { text?: string; resolved?: boolean } }
+  | { type: 'DELETE_COMMENT'; commentId: string }
   | { type: 'SAVE_REUSABLE_COMPONENT'; elementId: string; name: string; category: string }
   | { type: 'INSERT_REUSABLE_COMPONENT'; componentId: string }
   | { type: 'DELETE_REUSABLE_COMPONENT'; componentId: string }
   | { type: 'UPDATE_APPROVAL'; patch: Partial<ProjectState['approval']> }
-  | { type: 'APPLY_AI_OPERATIONS'; operations: AiOperation[] };
+  | { type: 'APPLY_AI_OPERATIONS'; operations: AiOperation[] }
+  | { type: 'UPDATE_GIS_CONFIG'; patch: Partial<GISProjectConfig> }
+  | { type: 'SET_GIS_VIEWPORT'; center: [number, number]; zoom: number }
+  | { type: 'ADD_GIS_LAYER'; layer: GISLayer }
+  | { type: 'UPDATE_GIS_LAYER'; layerId: string; patch: Partial<GISLayer> }
+  | { type: 'DELETE_GIS_LAYER'; layerId: string }
+  | { type: 'REORDER_GIS_LAYER'; layerId: string; direction: 'up' | 'down' }
+  | { type: 'ADD_GIS_FEATURE'; layerId: string; feature: GISFeature }
+  | { type: 'UPDATE_GIS_FEATURE'; layerId: string; featureId: string; patch: Partial<GISFeature> }
+  | { type: 'DELETE_GIS_FEATURE'; layerId: string; featureId: string }
+  | { type: 'UPDATE_CODE_FILE'; path: string; content: string; analysis?: CodeProjectAnalysis }
+  | { type: 'CREATE_CODE_FILE'; file: CodeFileEntry; analysis?: CodeProjectAnalysis }
+  | { type: 'DELETE_CODE_FILE'; path: string; analysis?: CodeProjectAnalysis }
+  | { type: 'RENAME_CODE_FILE'; oldPath: string; newPath: string; analysis?: CodeProjectAnalysis }
+  | { type: 'SET_CODE_ANALYSIS'; analysis: CodeProjectAnalysis }
+  | { type: 'UPDATE_CODE_ENV'; envVars: Record<string, string> }
+  | { type: 'CREATE_CODE_BACKUP'; label: string }
+  | { type: 'RESTORE_CODE_SNAPSHOT'; backupId: 'original' | string; analysis?: CodeProjectAnalysis };
 
 function pushHistory(state: HistoryState, nextPresent: ProjectState, selectedIds = state.selectedIds): HistoryState {
   const past = [...state.past.slice(-29), state.present];
@@ -446,6 +472,23 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory(state, { ...present, pages: nextPages });
     }
 
+    case 'REORDER_PAGE_LIST': {
+      const ordered = [...present.pages].sort((a, b) => a.order - b.order);
+      if (
+        action.fromIndex < 0 ||
+        action.toIndex < 0 ||
+        action.fromIndex >= ordered.length ||
+        action.toIndex >= ordered.length ||
+        action.fromIndex === action.toIndex
+      ) {
+        return state;
+      }
+      const [moved] = ordered.splice(action.fromIndex, 1);
+      ordered.splice(action.toIndex, 0, moved);
+      const reindexed = ordered.map((p, idx) => ({ ...p, order: idx }));
+      return pushHistory(state, { ...present, pages: syncNavAcrossPages(reindexed) });
+    }
+
     case 'DUPLICATE_PAGE': {
       const source = present.pages.find((p) => p.id === action.pageId);
       if (!source) return state;
@@ -522,14 +565,18 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const page = getActivePage(present);
       const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
       const bottomY = page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 16), 24);
+      const defaultEl = createElementFromType(action.elementType, {}, present.designSystem);
+      const orientation = present.metadata.orientation || 'landscape';
+      const maxArtboardW = orientation === 'portrait' ? 440 : defaultEl.frame.width;
       const newEl = createElementFromType(
         action.elementType,
         {
+          ...action.overrides,
           frame: {
-            x: action.x ?? 24,
-            y: action.y ?? Math.min(bottomY, 1200),
-            width: createElementFromType(action.elementType, {}, present.designSystem).frame.width,
-            height: createElementFromType(action.elementType, {}, present.designSystem).frame.height,
+            x: action.x ?? action.overrides?.frame?.x ?? (orientation === 'portrait' ? 20 : 24),
+            y: action.y ?? action.overrides?.frame?.y ?? Math.min(bottomY, 1200),
+            width: action.overrides?.frame?.width ?? Math.min(defaultEl.frame.width, maxArtboardW),
+            height: action.overrides?.frame?.height ?? defaultEl.frame.height,
           },
         },
         present.designSystem,
@@ -766,6 +813,51 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         )
       );
       return pushHistory(state, nextProject);
+    }
+
+    case 'ADD_COMMENT': {
+      const nextPages = present.pages.map((p) => {
+        if (p.id !== present.activePageId) return p;
+        const comments = p.comments || [];
+        return {
+          ...p,
+          comments: [
+            ...comments,
+            {
+              id: uid('cmt'),
+              x: Math.max(12, action.x),
+              y: Math.max(12, action.y),
+              text: action.text.trim() || 'Design note',
+              author: 'Designer',
+              resolved: false,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        };
+      });
+      return pushHistory(state, { ...present, pages: nextPages });
+    }
+
+    case 'UPDATE_COMMENT': {
+      const nextPages = present.pages.map((p) => {
+        if (p.id !== present.activePageId) return p;
+        return {
+          ...p,
+          comments: (p.comments || []).map((c) => (c.id === action.commentId ? { ...c, ...action.patch } : c)),
+        };
+      });
+      return pushHistory(state, { ...present, pages: nextPages });
+    }
+
+    case 'DELETE_COMMENT': {
+      const nextPages = present.pages.map((p) => {
+        if (p.id !== present.activePageId) return p;
+        return {
+          ...p,
+          comments: (p.comments || []).filter((c) => c.id !== action.commentId),
+        };
+      });
+      return pushHistory(state, { ...present, pages: nextPages });
     }
 
     case 'SAVE_REUSABLE_COMPONENT': {
@@ -1085,6 +1177,278 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       }
 
       return pushHistory(state, syncProjectNav(working));
+    }
+
+    case 'UPDATE_GIS_CONFIG': {
+      if (!present.gis) return state;
+      const nextGis: GISProjectConfig = { ...present.gis, ...action.patch };
+      return pushHistory(state, {
+        ...present,
+        gis: nextGis,
+        metadata: {
+          ...present.metadata,
+          selectedLayout: nextGis.mapLayout,
+          requiredFeatures: nextGis.enabledGISFeatures.map((f) => f.replace(/_/g, ' ')),
+        },
+      });
+    }
+
+    case 'SET_GIS_VIEWPORT': {
+      if (!present.gis) return state;
+      return {
+        ...state,
+        present: {
+          ...present,
+          gis: {
+            ...present.gis,
+            center: action.center,
+            zoom: action.zoom,
+          },
+        },
+      };
+    }
+
+    case 'ADD_GIS_LAYER': {
+      if (!present.gis) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: [...present.gis.layers, action.layer],
+        },
+      });
+    }
+
+    case 'UPDATE_GIS_LAYER': {
+      if (!present.gis) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: present.gis.layers.map((l) =>
+            l.id === action.layerId ? { ...l, ...action.patch } : l
+          ),
+        },
+      });
+    }
+
+    case 'DELETE_GIS_LAYER': {
+      if (!present.gis || present.gis.layers.length <= 1) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: present.gis.layers.filter((l) => l.id !== action.layerId),
+        },
+      });
+    }
+
+    case 'REORDER_GIS_LAYER': {
+      if (!present.gis) return state;
+      const sorted = [...present.gis.layers].sort((a, b) => a.zIndex - b.zIndex);
+      const idx = sorted.findIndex((l) => l.id === action.layerId);
+      if (idx === -1) return state;
+      const swapIdx = action.direction === 'up' ? idx + 1 : idx - 1;
+      if (swapIdx < 0 || swapIdx >= sorted.length) return state;
+      const temp = sorted[idx];
+      sorted[idx] = sorted[swapIdx];
+      sorted[swapIdx] = temp;
+      const normalized = sorted.map((l, i) => ({ ...l, zIndex: i + 1 }));
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: normalized,
+        },
+      });
+    }
+
+    case 'ADD_GIS_FEATURE': {
+      if (!present.gis) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: present.gis.layers.map((l) =>
+            l.id === action.layerId
+              ? { ...l, features: [...l.features, action.feature] }
+              : l
+          ),
+        },
+      });
+    }
+
+    case 'UPDATE_GIS_FEATURE': {
+      if (!present.gis) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: present.gis.layers.map((l) =>
+            l.id === action.layerId
+              ? {
+                  ...l,
+                  features: l.features.map((f) =>
+                    f.id === action.featureId ? { ...f, ...action.patch } : f
+                  ),
+                }
+              : l
+          ),
+        },
+      });
+    }
+
+    case 'DELETE_GIS_FEATURE': {
+      if (!present.gis) return state;
+      return pushHistory(state, {
+        ...present,
+        gis: {
+          ...present.gis,
+          layers: present.gis.layers.map((l) =>
+            l.id === action.layerId
+              ? { ...l, features: l.features.filter((f) => f.id !== action.featureId) }
+              : l
+          ),
+        },
+      });
+    }
+
+    case 'UPDATE_CODE_FILE': {
+      if (!present.codeProject) return state;
+      const existing = present.codeProject.files[action.path];
+      if (!existing) return state;
+      const updatedFile: CodeFileEntry = {
+        ...existing,
+        content: action.content,
+        size: action.content.length,
+      };
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          files: {
+            ...present.codeProject.files,
+            [action.path]: updatedFile,
+          },
+          analysis: action.analysis ?? present.codeProject.analysis,
+        },
+      });
+    }
+
+    case 'CREATE_CODE_FILE': {
+      if (!present.codeProject) return state;
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          files: {
+            ...present.codeProject.files,
+            [action.file.path]: action.file,
+          },
+          analysis: action.analysis ?? present.codeProject.analysis,
+        },
+      });
+    }
+
+    case 'DELETE_CODE_FILE': {
+      if (!present.codeProject || !present.codeProject.files[action.path]) return state;
+      const nextFiles = { ...present.codeProject.files };
+      delete nextFiles[action.path];
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          files: nextFiles,
+          analysis: action.analysis ?? present.codeProject.analysis,
+        },
+      });
+    }
+
+    case 'RENAME_CODE_FILE': {
+      if (!present.codeProject || !present.codeProject.files[action.oldPath]) return state;
+      if (present.codeProject.files[action.newPath]) return state;
+      const nextFiles = { ...present.codeProject.files };
+      const target = nextFiles[action.oldPath];
+      delete nextFiles[action.oldPath];
+      nextFiles[action.newPath] = { ...target, path: action.newPath };
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          files: nextFiles,
+          analysis: action.analysis ?? present.codeProject.analysis,
+        },
+      });
+    }
+
+    case 'SET_CODE_ANALYSIS': {
+      if (!present.codeProject) return state;
+      return {
+        ...state,
+        present: {
+          ...present,
+          codeProject: {
+            ...present.codeProject,
+            analysis: action.analysis,
+          },
+        },
+      };
+    }
+
+    case 'UPDATE_CODE_ENV': {
+      if (!present.codeProject) return state;
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          envVars: action.envVars,
+        },
+      });
+    }
+
+    case 'CREATE_CODE_BACKUP': {
+      if (!present.codeProject) return state;
+      const snap = {
+        id: uid('bak'),
+        label: action.label.trim() || `Snapshot ${present.codeProject.backups.length + 1}`,
+        createdAt: new Date().toISOString(),
+        files: JSON.parse(JSON.stringify(present.codeProject.files)) as Record<string, CodeFileEntry>,
+      };
+      return {
+        ...state,
+        present: {
+          ...present,
+          codeProject: {
+            ...present.codeProject,
+            backups: [snap, ...present.codeProject.backups.slice(0, 14)],
+          },
+        },
+      };
+    }
+
+    case 'RESTORE_CODE_SNAPSHOT': {
+      if (!present.codeProject) return state;
+      const sourceFiles =
+        action.backupId === 'original'
+          ? present.codeProject.originalFiles
+          : present.codeProject.backups.find((b) => b.id === action.backupId)?.files;
+      if (!sourceFiles) return state;
+      // Preserve current state in backup list before restoring
+      const preRestoreBackup = {
+        id: uid('bak'),
+        label: 'Before restore',
+        createdAt: new Date().toISOString(),
+        files: JSON.parse(JSON.stringify(present.codeProject.files)) as Record<string, CodeFileEntry>,
+      };
+      return pushHistory(state, {
+        ...present,
+        codeProject: {
+          ...present.codeProject,
+          files: JSON.parse(JSON.stringify(sourceFiles)) as Record<string, CodeFileEntry>,
+          backups: [preRestoreBackup, ...present.codeProject.backups.slice(0, 14)],
+          analysis: action.analysis ?? present.codeProject.analysis,
+        },
+      });
     }
 
     default:

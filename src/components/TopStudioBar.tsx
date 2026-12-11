@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FolderOpen,
@@ -12,6 +12,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { ProjectState, SavedProjectSummary, StudioWorkspaceTab } from '../types/studio';
+import { StarterProjectTemplate } from '../utils/defaults';
 
 interface TopStudioBarProps {
   project: ProjectState;
@@ -24,7 +25,7 @@ interface TopStudioBarProps {
   savedProjects: SavedProjectSummary[];
   onSaveProject: () => void;
   onLoadProject: (id: string) => void;
-  onNewProject: () => void;
+  onNewProject: (template?: StarterProjectTemplate) => void;
   onDeleteSavedProject: (id: string) => void;
   onToggleAiDrawer: () => void;
   aiDrawerOpen: boolean;
@@ -32,13 +33,22 @@ interface TopStudioBarProps {
 }
 
 const STUDIO_TABS: { id: StudioWorkspaceTab; num: string; label: string }[] = [
-  { id: 'planner', num: '01', label: 'Project Plan' },
-  { id: 'sitemap', num: '02', label: 'Sitemap & Flow' },
-  { id: 'wireframe', num: '03', label: 'Wireframe' },
-  { id: 'design', num: '04', label: 'Design Canvas' },
+  { id: 'create', num: '00', label: 'New Project' },
+  { id: 'planner', num: '01', label: 'Plan' },
+  { id: 'sitemap', num: '02', label: 'User Flow' },
+  { id: 'wireframe', num: '03', label: 'Wireframes' },
+  { id: 'design', num: '04', label: 'Canvas' },
   { id: 'responsive', num: '05', label: 'Responsive' },
   { id: 'prototype', num: '06', label: 'Prototype' },
-  { id: 'handoff', num: '07', label: 'Approve & Handoff' },
+  { id: 'handoff', num: '07', label: 'Handoff' },
+];
+
+const STARTER_OPTIONS: { id: StarterProjectTemplate; label: string }[] = [
+  { id: 'saas_landing', label: 'SaaS App' },
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'storefront', label: 'Storefront' },
+  { id: 'portfolio', label: 'Portfolio' },
+  { id: 'blank', label: 'Blank' },
 ];
 
 export const TopStudioBar: React.FC<TopStudioBarProps> = ({
@@ -59,6 +69,30 @@ export const TopStudioBar: React.FC<TopStudioBarProps> = ({
   saveFlash,
 }) => {
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
+  const [newPickerOpen, setNewPickerOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!projectsMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setProjectsMenuOpen(false);
+        setNewPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProjectsMenuOpen(false);
+        setNewPickerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [projectsMenuOpen]);
 
   return (
     <header className="h-14 bg-slate-950 text-white border-b border-slate-800 px-3 lg:px-4 flex items-center justify-between gap-3 shrink-0 z-30 relative">
@@ -73,10 +107,13 @@ export const TopStudioBar: React.FC<TopStudioBarProps> = ({
 
         <div className="h-4 w-px bg-slate-800 hidden sm:block" />
 
-        <div className="relative">
+        <div className="relative" ref={menuRef}>
           <button
             type="button"
-            onClick={() => setProjectsMenuOpen((v) => !v)}
+            onClick={() => {
+              setProjectsMenuOpen((v) => !v);
+              setNewPickerOpen(false);
+            }}
             className="px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 flex items-center gap-1.5 max-w-[170px]"
           >
             <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -84,21 +121,41 @@ export const TopStudioBar: React.FC<TopStudioBarProps> = ({
           </button>
 
           {projectsMenuOpen && (
-            <div className="absolute left-0 mt-1.5 w-72 bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl z-50 p-2 space-y-1.5">
+            <div className="absolute left-0 mt-1.5 w-72 bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl z-50 p-2 space-y-2">
               <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100">
                 <span className="text-xs font-semibold text-slate-700">Saved Projects</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    onNewProject();
-                    setProjectsMenuOpen(false);
-                  }}
+                  onClick={() => setNewPickerOpen((v) => !v)}
                   className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1"
                 >
                   <Plus className="w-3 h-3" />
-                  New
+                  New Project
                 </button>
               </div>
+
+              {newPickerOpen && (
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-700">Choose a starter template:</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {STARTER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onNewProject(opt.id);
+                          setNewPickerOpen(false);
+                          setProjectsMenuOpen(false);
+                        }}
+                        className="px-2.5 py-1.5 rounded-md bg-white border border-slate-200 hover:border-blue-500 hover:bg-blue-50 text-xs font-medium text-slate-800 text-left transition-colors"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="max-h-56 overflow-y-auto space-y-1">
                 {savedProjects.length === 0 ? (
                   <div className="px-2 py-3 text-xs text-slate-500 text-center">No saved projects yet.</div>

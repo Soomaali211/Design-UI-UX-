@@ -14,6 +14,7 @@ interface SitemapBuilderViewProps {
   onDeletePage: (pageId: string) => void;
   onTogglePageLink: (fromId: string, toId: string) => void;
   onOpenWireframe: (pageId: string) => void;
+  onContinueToWireframe: () => void;
 }
 
 export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
@@ -26,6 +27,7 @@ export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
   onDeletePage,
   onTogglePageLink,
   onOpenWireframe,
+  onContinueToWireframe,
 }) => {
   const [newPageName, setNewPageName] = useState('');
   const [newParentId, setNewParentId] = useState<string>(pages[0]?.id || '');
@@ -270,6 +272,16 @@ export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
             </div>
           </div>
         )}
+
+        <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+          <button
+            type="button"
+            onClick={onContinueToWireframe}
+            className="w-full py-2 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+          >
+            Continue to Wireframe →
+          </button>
+        </div>
       </aside>
 
       {/* Right Canvas: Visual Drag-and-Drop Sitemap & User Journey Graph */}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Monitor, Play, Smartphone, Tablet, X } from 'lucide-react';
+import { ArrowLeft, Monitor, Play, Smartphone, Tablet, X } from 'lucide-react';
 import { BreakpointMode, CanvasElement, ProjectState } from '../types/studio';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { HelpHint } from './HelpHint';
@@ -32,6 +32,14 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
     onMarkTested();
   };
 
+  const navigateBack = () => {
+    if (historyTrail.length <= 1) return;
+    const trimmed = historyTrail.slice(0, -1);
+    const prevId = trimmed[trimmed.length - 1];
+    setHistoryTrail(trimmed);
+    setCurrentPageId(prevId);
+  };
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     onMarkTested();
@@ -54,7 +62,18 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
     <div className="h-full flex flex-col bg-slate-900 overflow-hidden">
       {/* Prototype Player Controls */}
       <div className="h-12 bg-slate-950 border-b border-slate-800 px-4 flex items-center justify-between gap-3 text-white shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {historyTrail.length > 1 && (
+            <button
+              type="button"
+              onClick={navigateBack}
+              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1 shrink-0"
+              title="Go to previous page"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              <span>Back</span>
+            </button>
+          )}
           <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 shrink-0">
             <Play className="w-3.5 h-3.5" />
             <span>Interactive Prototype</span>
@@ -83,6 +102,19 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
 
         {/* Page Selector & Viewport Switcher */}
         <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Select prototype page"
+            value={currentPage.id}
+            onChange={(e) => navigateTo(e.target.value)}
+            className="sm:hidden px-2 py-1 rounded bg-slate-900 border border-slate-800 text-xs text-white"
+          >
+            {project.pages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
           <div className="hidden sm:flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
             {project.pages.map((p) => (
               <button

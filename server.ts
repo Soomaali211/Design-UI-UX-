@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { bundleCodeProject, clonePublicGitRepository, VirtualCodeFile } from './server/codeRuntime';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,7 +35,48 @@ function createGeminiClient() {
 
 async function startServer() {
   const app = express();
+  app.use('/api/code/bundle', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '2mb' }));
+
+  app.post('/api/code/import-git', async (req, res) => {
+    const repoUrl = typeof req.body?.repoUrl === 'string' ? req.body.repoUrl.trim() : '';
+    if (!repoUrl) {
+      res.status(400).json({ error: 'Please enter a valid public https:// Git repository URL.' });
+      return;
+    }
+    try {
+      const files = await clonePublicGitRepository(repoUrl);
+      res.json({ files });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to import Git repository.',
+      });
+    }
+  });
+
+  app.post('/api/code/bundle', async (req, res) => {
+    const filesObj = req.body?.files;
+    if (!filesObj || typeof filesObj !== 'object') {
+      res.status(400).json({ error: 'Missing virtual project files map.' });
+      return;
+    }
+    const activeRoute = typeof req.body?.activeRoute === 'string' ? req.body.activeRoute : '/';
+    const envVars =
+      req.body?.envVars && typeof req.body.envVars === 'object' ? req.body.envVars : {};
+    try {
+      const result = await bundleCodeProject(
+        filesObj as Record<string, VirtualCodeFile>,
+        activeRoute,
+        envVars as Record<string, string>
+      );
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Runtime bundler failed.',
+      });
+    }
+  });
 
   app.get('/api/ai/status', (_req, res) => {
     const key = getConfiguredApiKey();
