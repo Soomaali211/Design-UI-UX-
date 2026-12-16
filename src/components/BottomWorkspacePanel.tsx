@@ -273,7 +273,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             disabled={idx === sortedPages.length - 1}
                             onClick={() => dispatch({ type: 'REORDER_PAGE_LIST', fromIndex: idx, toIndex: idx + 1 })}
                             title="Move right"
-                            className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-800 disabled:opacity-25"
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
@@ -284,7 +284,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                               setRenameDraft(pg.name);
                             }}
                             title="Rename page"
-                            className="p-0.5 text-slate-400 hover:text-slate-800"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <Edit3 className="w-3 h-3" />
                           </button>
@@ -334,7 +334,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                         previewMode: 'canvas',
                       })
                     }
-                    className={`px-2.5 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] px-3 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
                       workspace.canvasMode === 'wireframe'
                         ? 'bg-blue-600 border-blue-600 text-white'
                         : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -345,7 +345,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
-                    className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                    className="min-h-[44px] px-3 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <Maximize2 className="w-3 h-3" />
                     <span>Fullscreen Wireframes</span>
@@ -369,7 +369,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                       onClick={() =>
                         dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId: activePage.id, templateId: tpl.id })
                       }
-                      className={`px-2.5 py-2 rounded-lg border text-xs font-medium text-left ${
+                      className={`min-h-[44px] px-3 py-2 rounded-lg border text-xs font-medium text-left ${
                         activePage.wireframeTemplate === tpl.id
                           ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
                           : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
