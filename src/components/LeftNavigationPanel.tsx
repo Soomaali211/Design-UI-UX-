@@ -52,10 +52,12 @@ import {
 } from '../types/studio';
 import { DESIGN_SYSTEM_PRESETS, ELEMENT_PALETTE } from '../utils/defaults';
 import { StudioAction } from '../utils/studioReducer';
+import { PanelPresentation } from '../utils/workspaceLayout';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
 
 interface LeftNavigationPanelProps {
+  presentation: PanelPresentation;
   project: ProjectState;
   activePage: SitemapPage;
   selectedElements: CanvasElement[];
@@ -132,6 +134,7 @@ const FONT_LIST: FontFamilyOption[] = [
 ];
 
 export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
+  presentation,
   project,
   activePage,
   selectedElements,
@@ -231,8 +234,18 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
       {/* Expandable + Resizable Contextual Drawer */}
       {workspace.leftOpen && (
         <aside
-          style={{ width: workspace.leftWidth }}
-          className="fixed md:relative left-12 sm:left-[138px] md:left-0 top-20 md:top-0 bottom-0 md:bottom-auto h-[calc(100vh-5rem)] md:h-full bg-white border-r border-slate-200 flex flex-col shrink-0 shadow-xl md:shadow-none z-40"
+          style={{
+            width: presentation === 'sheet'
+              ? Math.min(workspace.leftWidth, Math.max(280, window.innerWidth * 0.86))
+              : workspace.leftWidth,
+          }}
+          className={`bg-white border-r border-slate-200 flex flex-col shrink-0 ${
+            presentation === 'docked'
+              ? 'relative h-full shadow-none z-30'
+              : presentation === 'overlay'
+              ? 'absolute left-12 top-0 bottom-0 h-full shadow-2xl z-50'
+              : 'fixed left-12 top-0 bottom-0 h-full shadow-2xl z-50'
+          }`}
         >
           {/* Drawer Header */}
           <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
