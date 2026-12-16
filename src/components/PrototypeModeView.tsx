@@ -94,7 +94,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   return (
     <div className="h-full flex flex-col bg-slate-900 overflow-hidden">
       {/* Prototype Player Controls */}
-      <div className="h-12 bg-slate-950 border-b border-slate-800 px-4 flex items-center justify-between gap-3 text-white shrink-0">
+      <div className="min-h-12 bg-slate-950 border-b border-slate-800 px-2 sm:px-4 py-1 flex flex-wrap items-center justify-between gap-2 text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {historyTrail.length > 1 && (
             <button
@@ -134,7 +134,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
         </div>
 
         {/* Page Selector & Viewport Switcher */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
           <select
             aria-label="Select prototype page"
             value={currentPage.id}
