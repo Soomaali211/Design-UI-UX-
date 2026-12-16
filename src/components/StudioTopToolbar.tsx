@@ -360,7 +360,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 type="button"
                 onClick={() => onSelectTool(tool.id)}
                 title={`${tool.label} (${tool.shortcut})`}
-                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                   active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
@@ -484,7 +484,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
             title={workspace.leftOpen ? 'Hide Left Panel' : 'Show Left Panel'}
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
               workspace.leftOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -495,7 +495,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
             title={workspace.bottomOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
               workspace.bottomOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -506,7 +506,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
             title={workspace.rightOpen ? 'Hide Right Inspector' : 'Show Right Inspector'}
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
               workspace.rightOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
