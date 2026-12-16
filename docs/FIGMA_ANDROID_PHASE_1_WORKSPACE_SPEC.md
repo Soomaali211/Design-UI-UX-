@@ -105,3 +105,11 @@ The same editor capabilities remain available. Only panel presentation changes:
 - Project JSON before and after opening/saving remains structurally compatible.
 - Automated tests pass and an Android debug APK compiles.
 - A real Android device test confirms portrait, landscape, touch, keyboard, and gesture behavior.
+
+## Phase 1C implementation notes
+
+- The HTML viewport opts into safe-area-aware rendering with `viewport-fit=cover`.
+- The shared application shell uses the dynamic viewport height (`100dvh), with a `100vh` fallback.
+- The shell applies CSS environment insets on all four edges so edge-to-edge Android system bars do not cover workspace controls.
+- The app root remains a flex column with a min-height-zero content region; project/canvas coordinates and stored workspace preferences are unchanged.
+- Android keyboard resize behavior and real-device portrait/landscape behavior remain acceptance checks; no native soft-input flags or keyboard dependencies were changed.
