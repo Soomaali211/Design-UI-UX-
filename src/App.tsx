@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { X } from 'lucide-react';
 import { RELEASE_CONFIG } from './config/releaseConfig';
 import { AiDesignAssistantDrawer } from './components/AiDesignAssistantDrawer';
@@ -39,6 +41,7 @@ import {
   detectRuntimePlatform,
 } from './utils/updateManager';
 import { getDefaultWorkspaceState, loadWorkspaceState, normalizeSelectionTarget, saveWorkspaceState } from './utils/workspaceState';
+import { resolveAndroidBackAction } from './utils/androidBackAction';
 
 export default function App() {
   const [history, dispatch] = useReducer(studioReducer, undefined, (): HistoryState => {
@@ -85,6 +88,84 @@ export default function App() {
       );
     }
   }, [history.selectedIds.length, workspace.selectionTarget]);
+
+  // Handle the Android system Back button as a layered workspace navigation command.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let cancelled = false;
+    let removeListener: (() => void) | undefined;
+
+    void CapacitorApp.addListener('backButton', () => {
+      const action = resolveAndroidBackAction({
+        handoffOpen,
+        settingsOpen,
+        aiDrawerOpen,
+        previewMode: workspace.previewMode,
+        bottomFullscreen: workspace.bottomFullscreen,
+        bottomOpen: workspace.bottomOpen,
+        rightOpen: workspace.rightOpen,
+        leftOpen: workspace.leftOpen,
+        screen,
+      });
+
+      switch (action) {
+        case 'close_handoff':
+          setHandoffOpen(false);
+          break;
+        case 'close_settings':
+          setSettingsOpen(false);
+          break;
+        case 'close_ai_drawer':
+          setAiDrawerOpen(false);
+          break;
+        case 'exit_preview':
+          setWorkspace((current) => ({ ...current, previewMode: 'canvas', bottomFullscreen: 'none' }));
+          break;
+        case 'close_bottom_fullscreen':
+          setWorkspace((current) => ({ ...current, bottomFullscreen: 'none' }));
+          break;
+        case 'close_bottom_panel':
+          setWorkspace((current) => ({ ...current, bottomOpen: false, bottomFullscreen: 'none' }));
+          break;
+        case 'close_right_panel':
+          setWorkspace((current) => ({ ...current, rightOpen: false }));
+          break;
+        case 'close_left_panel':
+          setWorkspace((current) => ({ ...current, leftOpen: false }));
+          break;
+        case 'return_to_projects':
+          setScreen('new_project');
+          break;
+        case 'exit_app':
+          void CapacitorApp.exitApp();
+          break;
+      }
+    }).then((listener) => {
+      if (cancelled) {
+        void listener.remove();
+      } else {
+        removeListener = () => { void listener.remove(); };
+      }
+    }).catch(() => {
+      // Keep the web workspace usable if the native Back listener is unavailable.
+    });
+
+    return () => {
+      cancelled = true;
+      removeListener?.();
+    };
+  }, [
+    handoffOpen,
+    settingsOpen,
+    aiDrawerOpen,
+    workspace.previewMode,
+    workspace.bottomFullscreen,
+    workspace.bottomOpen,
+    workspace.rightOpen,
+    workspace.leftOpen,
+    screen,
+  ]);
 
   const refreshSavedProjects = useCallback(async () => {
     const list = await listProjectsPersistent();
