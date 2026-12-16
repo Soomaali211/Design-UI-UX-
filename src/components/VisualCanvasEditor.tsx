@@ -92,6 +92,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const [draftComment, setDraftComment] = useState<{ x: number; y: number; text: string } | null>(null);
   const [openCommentId, setOpenCommentId] = useState<string | null>(null);
+  const [selectionRect, setSelectionRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 
   useEffect(() => {
     const updateViewportWidth = () => setViewportWidth(window.innerWidth);
@@ -104,6 +105,8 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
   const panStartRef = useRef<{ clientX: number; clientY: number; origX: number; origY: number } | null>(null);
+  const selectionStartRef = useRef<{ clientX: number; clientY: number; baseIds: string[]; additive: boolean } | null>(null);
+  const suppressArtboardClickRef = useRef(false);
   const dragInfo = useRef<{
     mode: 'move' | 'resize';
     handle?: string;
@@ -307,10 +310,52 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         origX: workspace.panOffset.x,
         origY: workspace.panOffset.y,
       };
+      return;
+    }
+
+    if ((workspace.activeTool === 'select' || workspace.activeTool === 'move') && e.target === artboardRef.current) {
+      captureCanvasPointer(e);
+      e.preventDefault();
+      selectionStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        baseIds: [...selectedIds],
+        additive: e.shiftKey,
+      };
+      suppressArtboardClickRef.current = false;
+      setSelectionRect({ x: 0, y: 0, width: 0, height: 0 });
     }
   };
 
   const onCanvasPointerMove = (e: React.PointerEvent) => {
+    if (selectionStartRef.current && artboardRef.current) {
+      const start = selectionStartRef.current;
+      const rect = artboardRef.current.getBoundingClientRect();
+      const x1 = (start.clientX - rect.left) / workspace.zoom;
+      const y1 = (start.clientY - rect.top) / workspace.zoom;
+      const x2 = (e.clientX - rect.left) / workspace.zoom;
+      const y2 = (e.clientY - rect.top) / workspace.zoom;
+      const left = Math.max(0, Math.min(x1, x2));
+      const top = Math.max(0, Math.min(y1, y2));
+      const right = Math.min(artboardWidth, Math.max(x1, x2));
+      const bottom = Math.min(artboardHeight, Math.max(y1, y2));
+      const nextRect = { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+      setSelectionRect(nextRect);
+
+      if (nextRect.width >= 4 || nextRect.height >= 4) {
+        const hits = activePage.elements.filter((el) => {
+          const frame = el.frame;
+          return el.visible && frame.x < right && frame.x + frame.width > left && frame.y < bottom && frame.y + frame.height > top;
+        }).map((el) => el.id);
+        const nextIds = start.additive ? Array.from(new Set([...start.baseIds, ...hits])) : hits;
+        dispatch({ type: 'SELECT_ELEMENTS', ids: nextIds });
+        onUpdateWorkspace({ selectionTarget: nextIds.length ? 'element' : 'canvas' });
+        suppressArtboardClickRef.current = true;
+      }
+      return;
+    }
+
+    if (panStartRef.current) {
     if (panStartRef.current) {
       const dx = e.clientX - panStartRef.current.clientX;
       const dy = e.clientY - panStartRef.current.clientY;
@@ -389,6 +434,10 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   };
 
   const onCanvasPointerUp = () => {
+    if (selectionStartRef.current) {
+      selectionStartRef.current = null;
+      setSelectionRect(null);
+    }
     if (panStartRef.current) {
       panStartRef.current = null;
       setIsPanning(false);
@@ -401,6 +450,10 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
 
   const handleArtboardClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (suppressArtboardClickRef.current) {
+      suppressArtboardClickRef.current = false;
+      return;
+    }
     if (workspace.activeTool === 'pan' || spacePressed) return;
     if (!artboardRef.current) return;
 
@@ -864,6 +917,14 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                 </div>
                               </div>
                             </div>
+                          )}
+
+                          {selectionRect && (selectionRect.width >= 4 || selectionRect.height >= 4) && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute z-20 border border-blue-500 bg-blue-500/10 pointer-events-none"
+                              style={{ left: selectionRect.x, top: selectionRect.y, width: selectionRect.width, height: selectionRect.height }}
+                            />
                           )}
 
                           {/* Canvas Elements */}
