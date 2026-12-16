@@ -29,6 +29,7 @@ import { DESIGN_SYSTEM_PRESETS } from '../utils/defaults';
 import { SOMALI_ERROR_MESSAGES, validatePositiveRange } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
 import { PanelPresentation } from '../utils/workspaceLayout';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 
 interface PropertiesInspectorProps {
   presentation: PanelPresentation;
@@ -177,21 +178,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       const next = Math.max(256, Math.min(420, orig - (ev.clientX - startX)));
       onResizeWidth(next);
     };
-    const cleanup = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
-      window.removeEventListener('blur', onCancel);
-    };
-    const onUp = () => cleanup();
-    const onCancel = () => {
-      onResizeWidth(orig);
-      cleanup();
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onCancel);
-    window.addEventListener('blur', onCancel);
+    bindCancelablePointerSession(window, onMove, () => onResizeWidth(orig));
   };
 
   const orientation = metadata.orientation || 'landscape';
