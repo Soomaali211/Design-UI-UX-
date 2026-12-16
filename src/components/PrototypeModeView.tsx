@@ -51,6 +51,28 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   }, [project.pages, currentPageId]);
 
   const currentPage = project.pages.find((p) => p.id === currentPageId) || project.pages[0];
+
+  // A project can legitimately contain no pages (for example, an imported or
+  // partially recovered blank document). Keep the prototype player usable
+  // instead of dereferencing currentPage.id/elements below.
+  if (!currentPage) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-3 bg-slate-900 px-6 text-center text-white">
+        <p className="text-sm font-semibold">This project has no pages to preview.</p>
+        <p className="max-w-sm text-xs text-slate-400">
+          Return to the editor and add a page before starting the prototype.
+        </p>
+        <button
+          type="button"
+          onClick={onExitToDesign}
+          className="min-h-[44px] px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium"
+        >
+          Back to Editor
+        </button>
+      </div>
+    );
+  }
+
   const isDark = project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui');
 
   const navigateTo = (pageId: string) => {
