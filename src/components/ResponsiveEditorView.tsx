@@ -79,7 +79,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
               ).message}
             </div>
             {bp !== 'desktop' && (
-              <button
+              <button data-touch-target
                 type="button"
                 onClick={() =>
                   dispatch({
@@ -346,7 +346,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
         </div>
 
         <div className="p-4 border-t border-slate-200 bg-slate-50 shrink-0">
-          <button
+          <button data-touch-target
             type="button"
             onClick={onContinueToPrototype}
             className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
@@ -372,7 +372,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 { id: 'mobile', label: 'Mobile' },
               ] as const
             ).map((opt) => (
-              <button
+              <button data-touch-target
                 key={opt.id}
                 type="button"
                 onClick={() => setViewMode(opt.id)}
