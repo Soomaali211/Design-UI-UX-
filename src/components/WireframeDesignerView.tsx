@@ -81,7 +81,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
               {TEMPLATES.map((tpl) => {
                 const active = activePage.wireframeTemplate === tpl.id;
                 return (
-                  <button
+                  <button data-touch-target
                     key={tpl.id}
                     type="button"
                     onClick={() => onApplyTemplate(activePage.id, tpl.id)}
@@ -102,7 +102,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
             <span className="text-xs font-semibold text-slate-800 block">Insert Structural Block</span>
             <div className="grid grid-cols-1 gap-1.5">
               {WIREFRAME_BLOCKS.map((blk) => (
-                <button
+                <button data-touch-target
                   key={blk.type}
                   type="button"
                   onClick={() => onAddBlock(blk.type)}
@@ -117,7 +117,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
         </div>
 
         <div className="p-4 border-t border-slate-200 bg-slate-50 shrink-0">
-          <button
+          <button data-touch-target
             type="button"
             onClick={onContinueToCanvas}
             className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
@@ -161,7 +161,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
                     />
                   </div>
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white border border-slate-200 rounded-md p-0.5 shadow-sm">
-                    <button
+                    <button data-touch-target
                       type="button"
                       disabled={idx === 0}
                       onClick={() => onReorderElements(activePage.id, idx, idx - 1)}
@@ -170,7 +170,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       disabled={idx === orderedElements.length - 1}
                       onClick={() => onReorderElements(activePage.id, idx, idx + 1)}
@@ -179,7 +179,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => onDeleteElement(el.id)}
                       className="p-1 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded"
