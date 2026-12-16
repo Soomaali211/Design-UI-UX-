@@ -283,7 +283,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     orientation === ori ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-700'
                   }`}
                 >
-                  {ori === 'portrait' ? <Smartphone className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+                  {ori === 'portrait' ? <Smartphone className="min-h-[44px] w-3 h-3" /> : <Monitor className="w-3 h-3" />}
                   <span>{ori}</span>
                 </button>
               ))}
@@ -311,7 +311,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdatePage(activePage.id, { backgroundColor: undefined })}
-                  className="px-2 py-1.5 rounded border border-slate-200 text-[11px] hover:bg-slate-50"
+                  className="min-h-[44px] px-2 py-1.5 rounded border border-slate-200 text-[11px] hover:bg-slate-50"
                 >
                   Reset
                 </button>
@@ -420,7 +420,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           <button
             type="button"
             onClick={onSelectScreen}
-            className="w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-50 text-blue-800 text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
+            className="min-h-[44px] w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-50 text-blue-800 text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
           >
             <span>Inspect Screen: {activePage.name}</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -474,7 +474,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="min-h-[44px] grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() =>
@@ -500,7 +500,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </button>
           </div>
 
-          <label className="block text-xs font-semibold text-slate-800">
+          <label className="min-h-[44px] block text-xs font-semibold text-slate-800">
             Font Family
             <select
               value={designSystem.fontFamily}
@@ -646,7 +646,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <button
                     type="button"
                     onClick={onGroupSelected}
-                    className="py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
+                    className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
                   >
                     <Group className="w-3.5 h-3.5" />
                     <span>Group</span>
@@ -656,7 +656,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <button
                     type="button"
                     onClick={onUngroupSelected}
-                    className="py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
+                    className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
                   >
                     <Ungroup className="w-3.5 h-3.5" />
                     <span>Ungroup</span>
@@ -879,7 +879,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   onClick={() =>
                     update((item) => ({ ...item, content: { ...item.content, imageUrl: preset.url } }))
                   }
-                  className="px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold"
+                  className="min-h-[44px] px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold"
                 >
                   {preset.label}
                 </button>
@@ -888,7 +888,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => update((item) => ({ ...item, content: { ...item.content, imageUrl: '' } }))}
-                  className="px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 hover:text-red-600"
+                  className="min-h-[44px] px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 hover:text-red-600"
                 >
                   Clear
                 </button>
@@ -1043,7 +1043,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
         {/* Dimensions & Container Layout */}
         <InspectorSection title="Dimensions, Padding & Layout" helpId="flexbox" defaultOpen={isContainerEl || isButtonEl || isImageEl}>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="min-h-[44px] grid grid-cols-2 gap-2">
             <label className="text-[11px] text-slate-600">
               Width (px)
               <input
