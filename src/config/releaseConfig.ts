@@ -1,7 +1,7 @@
 // Auto-generated from version.json via scripts/sync-versions.mjs — do not edit manually.
 export const RELEASE_CONFIG = {
-  version: "1.0.0",
-  androidVersionCode: 1,
+  version: "1.0.1",
+  androidVersionCode: 2,
   appId: "com.formastudio.app",
   productName: "Forma Design Studio",
   githubOwner: "Soomaali211",
