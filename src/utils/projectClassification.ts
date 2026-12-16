@@ -5,6 +5,7 @@ export type ProjectKind = 'ui' | 'gis' | 'code' | 'mixed' | 'unclassified';
 export interface ProjectClassification {
   kind: ProjectKind;
   isUiDesignProject: boolean;
+  containsUiDesignData: boolean;
   hasUiDocument: boolean;
   hasGisPayload: boolean;
   hasCodePayload: boolean;
@@ -49,6 +50,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
     return {
       kind: 'unclassified',
       isUiDesignProject: false,
+      containsUiDesignData: false,
       hasUiDocument: false,
       hasGisPayload: false,
       hasCodePayload: false,
@@ -70,7 +72,8 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
   if (hasUiDocument && (hasGisPayload || hasCodePayload)) {
     return {
       kind: 'mixed',
-      isUiDesignProject: true,
+      isUiDesignProject: false,
+      containsUiDesignData: true,
       hasUiDocument,
       hasGisPayload,
       hasCodePayload,
@@ -82,6 +85,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
     return {
       kind: 'ui',
       isUiDesignProject: true,
+      containsUiDesignData: true,
       hasUiDocument,
       hasGisPayload,
       hasCodePayload,
@@ -93,6 +97,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
     return {
       kind: 'mixed',
       isUiDesignProject: false,
+      containsUiDesignData: false,
       hasUiDocument,
       hasGisPayload,
       hasCodePayload,
