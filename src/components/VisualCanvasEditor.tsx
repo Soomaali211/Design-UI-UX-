@@ -300,6 +300,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   };
 
   const onViewportPointerDown = (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     if (workspace.activeTool === 'pan' || spacePressed || e.button === 1) {
       captureCanvasPointer(e);
       e.preventDefault();
@@ -876,7 +877,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                               : undefined,
                             backgroundSize: '24px 24px',
                           }}
-                          className="relative rounded-xl border border-slate-300 shadow-xl overflow-hidden"
+                          className="relative touch-none rounded-xl border border-slate-300 shadow-xl overflow-hidden"
                         >
                           {/* Smart Alignment Guides */}
                           {workspace.showGuides && guides.x !== null && (
