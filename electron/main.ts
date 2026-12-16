@@ -122,10 +122,15 @@ function walkDirectorySafely(rootDir: string): VirtualCodeFile[] {
   const visit = (curDir: string) => {
     for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      const fullPath = path.join(curDir, entry.name);
-      const realFull = fs.realpathSync(fullPath);
-      if (!realFull.startsWith(realRoot + path.sep) && realFull !== realRoot) continue;
       if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(curDir, entry.name);
+      let realFull: string;
+      try {
+        realFull = fs.realpathSync(fullPath);
+      } catch {
+        continue;
+      }
+      if (!realFull.startsWith(realRoot + path.sep) && realFull !== realRoot) continue;
 
       if (entry.isDirectory()) {
         visit(realFull);
@@ -259,7 +264,13 @@ function createWindow() {
 
   mainWindow.webContents.on('will-navigate', (ev, targetUrl) => {
     const devUrl = process.env.VITE_DEV_SERVER_URL;
-    if (devUrl && targetUrl.startsWith(devUrl)) return;
+    if (devUrl) {
+      try {
+        if (new URL(targetUrl).origin === new URL(devUrl).origin) return;
+      } catch {
+        // Invalid URL; fall through and block navigation
+      }
+    }
     if (targetUrl.startsWith('file://')) return;
     ev.preventDefault();
   });
@@ -336,7 +347,7 @@ function registerIpcHandlers() {
     const id = project?.metadata?.id;
     if (!id) throw new Error('Missing project metadata id.');
     const target = resolveProjectFile(id);
-    const tmpTarget = `${target}.tmp`;
+    const tmpTarget = `${target}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpTarget, JSON.stringify(project, null, 2), 'utf8');
     fs.renameSync(tmpTarget, target);
     return { ok: true, path: target };
@@ -459,12 +470,16 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('forma:open-external', async (_ev, rawUrl: string) => {
-    const parsed = new URL(rawUrl);
-    if (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.github.com'))
-    ) {
-      await shell.openExternal(parsed.toString());
+    try {
+      const parsed = new URL(rawUrl);
+      if (
+        parsed.protocol === 'https:' &&
+        (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.github.com'))
+      ) {
+        await shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // Ignore invalid external URLs
     }
   });
 }

@@ -60,27 +60,63 @@ const BINARY_EXTS = new Set([
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.next', 'build', '.turbo', 'coverage']);
 
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 function isPrivateOrBlockedIp(ip: string): boolean {
   if (!ip) return true;
-  if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
+  const clean = ip.trim().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!clean) return true;
+  if (net.isIPv4(clean)) {
+    const parts = clean.split('.').map(Number);
     if (parts[0] === 10) return true;
     if (parts[0] === 127) return true;
     if (parts[0] === 0) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
     if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] >= 224) return true;
     return false;
   }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return (
+  if (net.isIPv6(clean)) {
+    const lower = clean.toLowerCase();
+    if (
       lower === '::1' ||
       lower === '::' ||
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      lower.startsWith('fe80:')
-    );
+      /^f[cd]/.test(lower) ||
+      /^fe[89ab]/.test(lower)
+    ) {
+      return true;
+    }
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice(7);
+      if (net.isIPv4(mapped)) return isPrivateOrBlockedIp(mapped);
+      if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(mapped)) {
+        const [hi, lo] = mapped.split(':').map((h) => parseInt(h, 16));
+        return isPrivateOrBlockedIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+      }
+      return true;
+    }
+    if (/^(?:0{1,4}:){5}ffff:/.test(lower)) {
+      const mapped = lower.replace(/^(?:0{1,4}:){5}ffff:/, '');
+      if (net.isIPv4(mapped)) return isPrivateOrBlockedIp(mapped);
+      if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(mapped)) {
+        const [hi, lo] = mapped.split(':').map((h) => parseInt(h, 16));
+        return isPrivateOrBlockedIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+      }
+      return true;
+    }
+    if (lower.includes('.')) {
+      const tail = lower.slice(lower.lastIndexOf(':') + 1);
+      return isPrivateOrBlockedIp(tail);
+    }
+    return false;
   }
   return true;
 }
@@ -95,7 +131,7 @@ async function assertSafePublicHttpsUrl(rawUrl: string): Promise<URL> {
   if (parsed.protocol !== 'https:') {
     throw new Error('Only public https:// Git repository URLs are permitted.');
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     !host ||
     host === 'localhost' ||
@@ -106,7 +142,7 @@ async function assertSafePublicHttpsUrl(rawUrl: string): Promise<URL> {
     if (net.isIP(host) && isPrivateOrBlockedIp(host)) {
       throw new Error('Private or loopback repository hosts are blocked.');
     }
-    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
       throw new Error('Local or internal repository hosts are blocked.');
     }
   }
@@ -168,7 +204,19 @@ export async function clonePublicGitRepository(repoUrl: string): Promise<Virtual
   try {
     await execFileAsync(
       'git',
-      ['clone', '--depth=1', '--single-branch', '--', safeUrl.toString(), targetDir],
+      [
+        'clone',
+        '--depth=1',
+        '--single-branch',
+        '-c',
+        'protocol.file.allow=never',
+        '-c',
+        'core.symlinks=false',
+        '--no-recurse-submodules',
+        '--',
+        safeUrl.toString(),
+        targetDir,
+      ],
       {
         timeout: 20000,
         maxBuffer: 4 * 1024 * 1024,
@@ -287,7 +335,7 @@ function resolveFilePath(
     `public/${joined}`,
   ];
   for (const c of candidates) {
-    if (files[c]) return c;
+    if (hasOwn(files, c) && files[c]) return c;
   }
   return null;
 }
@@ -344,7 +392,7 @@ function buildRuntimeBridgeScript(initialRoute: string): string {
   var inspectActive = false;
   var hoverOverlay = null;
   var selectOverlay = null;
-  var currentRoute = ${JSON.stringify(initialRoute || '/')};
+  var currentRoute = ${JSON.stringify(initialRoute || '/').replace(/</g, '\\u003c')};
 
   function post(type, payload) {
     try {
@@ -591,7 +639,7 @@ ${bodyLines.join('\n')}
   if (scriptMatch) {
     const raw = scriptMatch[1].replace(
       /export\s+default\s+\{/,
-      `export default { template: ${JSON.stringify(templateHtml)},`
+      () => `export default { template: ${JSON.stringify(templateHtml)},`
     );
     return { js: raw, css };
   }
@@ -615,11 +663,26 @@ export async function bundleCodeProject(
   // Parse package.json
   let deps: Record<string, string> = {};
   let devDeps: Record<string, string> = {};
-  if (filesMap['package.json'] && !filesMap['package.json'].isBinary) {
+  if (
+    hasOwn(filesMap, 'package.json') &&
+    filesMap['package.json'] &&
+    !filesMap['package.json'].isBinary &&
+    typeof filesMap['package.json'].content === 'string'
+  ) {
     try {
-      const pkg = JSON.parse(filesMap['package.json'].content);
-      deps = pkg.dependencies || {};
-      devDeps = pkg.devDependencies || {};
+      const pkg: unknown = JSON.parse(filesMap['package.json'].content);
+      if (isPlainObject(pkg)) {
+        if (isPlainObject(pkg.dependencies)) {
+          deps = Object.fromEntries(
+            Object.entries(pkg.dependencies).filter(([, v]) => typeof v === 'string')
+          ) as Record<string, string>;
+        }
+        if (isPlainObject(pkg.devDependencies)) {
+          devDeps = Object.fromEntries(
+            Object.entries(pkg.devDependencies).filter(([, v]) => typeof v === 'string')
+          ) as Record<string, string>;
+        }
+      }
     } catch {
       // Handled by static analyzer
     }
@@ -651,13 +714,19 @@ export async function bundleCodeProject(
   if (framework === 'html_css_js') {
     const routeClean = activeRoute.replace(/^\/+/, '').replace(/\/+$/, '');
     const htmlCandidate =
-      (routeClean && filesMap[`${routeClean}.html`] ? `${routeClean}.html` : null) ||
-      (routeClean && filesMap[`${routeClean}/index.html`] ? `${routeClean}/index.html` : null) ||
-      (filesMap['index.html'] ? 'index.html' : null) ||
+      (routeClean && hasOwn(filesMap, `${routeClean}.html`) && filesMap[`${routeClean}.html`]
+        ? `${routeClean}.html`
+        : null) ||
+      (routeClean &&
+      hasOwn(filesMap, `${routeClean}/index.html`) &&
+      filesMap[`${routeClean}/index.html`]
+        ? `${routeClean}/index.html`
+        : null) ||
+      (hasOwn(filesMap, 'index.html') && filesMap['index.html'] ? 'index.html' : null) ||
       Object.keys(filesMap).find((p) => p.endsWith('.html')) ||
       null;
 
-    if (!htmlCandidate) {
+    if (!htmlCandidate || typeof filesMap[htmlCandidate]?.content !== 'string') {
       diagnostics.push({
         severity: 'error',
         category: 'build',
@@ -687,7 +756,7 @@ export async function bundleCodeProject(
       (full, href: string) => {
         if (href.startsWith('http://') || href.startsWith('https://')) return full;
         const resolved = resolveFilePath(filesMap, htmlCandidate, href);
-        if (!resolved || !filesMap[resolved]) {
+        if (!resolved || !hasOwn(filesMap, resolved) || typeof filesMap[resolved]?.content !== 'string') {
           diagnostics.push({
             severity: 'warning',
             category: 'asset',
@@ -700,7 +769,7 @@ export async function bundleCodeProject(
         css = css.replace(/url\(\s*["']?([^"')]+)["']?\s*\)/gi, (uFull, assetRef: string) => {
           if (assetRef.startsWith('http') || assetRef.startsWith('data:')) return uFull;
           const assetResolved = resolveFilePath(filesMap, resolved, assetRef);
-          if (assetResolved && filesMap[assetResolved]) {
+          if (assetResolved && hasOwn(filesMap, assetResolved) && typeof filesMap[assetResolved]?.content === 'string') {
             const entry = filesMap[assetResolved];
             const dataUri = entry.isBinary
               ? entry.content
@@ -710,7 +779,9 @@ export async function bundleCodeProject(
           return uFull;
         });
         collectedCss.push(css);
-        return `<style data-studio-file="${resolved}">\n${css}\n</style>`;
+        const safeFileAttr = resolved.replace(/"/g, '&quot;');
+        const safeCss = css.replace(/<\/style/gi, '<\\/style');
+        return `<style data-studio-file="${safeFileAttr}">\n${safeCss}\n</style>`;
       }
     );
 
@@ -728,7 +799,7 @@ export async function bundleCodeProject(
           return full;
         }
         const resolved = resolveFilePath(filesMap, htmlCandidate, ref);
-        if (resolved && filesMap[resolved]) {
+        if (resolved && hasOwn(filesMap, resolved) && typeof filesMap[resolved]?.content === 'string') {
           const entry = filesMap[resolved];
           if (entry.isBinary) {
             return `${attr}="${entry.content}"`;
@@ -751,7 +822,7 @@ export async function bundleCodeProject(
       const srcRef = m[2];
       if (srcRef.startsWith('http://') || srcRef.startsWith('https://')) continue;
       const resolved = resolveFilePath(filesMap, htmlCandidate, srcRef);
-      if (!resolved || !filesMap[resolved]) {
+      if (!resolved || !hasOwn(filesMap, resolved) || typeof filesMap[resolved]?.content !== 'string') {
         diagnostics.push({
           severity: 'warning',
           category: 'asset',
@@ -768,7 +839,12 @@ export async function bundleCodeProject(
         });
         collectedJs.push(res.code);
         const typeAttr = attrs.includes('module') ? ' type="module"' : '';
-        html = html.replace(fullTag, `<script${typeAttr} data-studio-file="${resolved}">\n${res.code}\n</script>`);
+        const safeFileAttr = resolved.replace(/"/g, '&quot;');
+        const safeJs = res.code.replace(/<\/script/gi, '<\\/script');
+        html = html.replace(
+          fullTag,
+          () => `<script${typeAttr} data-studio-file="${safeFileAttr}">\n${safeJs}\n</script>`
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Script syntax error';
         diagnostics.push({ severity: 'error', category: 'syntax', file: resolved, message: msg });
@@ -779,9 +855,17 @@ export async function bundleCodeProject(
       ? '<script src="https://cdn.tailwindcss.com"></script>'
       : '';
 
-    const finalHtml = html.includes('</body>')
-      ? html.replace('</head>', `${tailwindTag}</head>`).replace('</body>', `${bridgeScript}</body>`)
-      : `${tailwindTag}${html}${bridgeScript}`;
+    let finalHtml = html;
+    if (finalHtml.includes('</body>')) {
+      if (tailwindTag) {
+        finalHtml = finalHtml.includes('</head>')
+          ? finalHtml.replace('</head>', () => `${tailwindTag}</head>`)
+          : `${tailwindTag}${finalHtml}`;
+      }
+      finalHtml = finalHtml.replace('</body>', () => `${bridgeScript}</body>`);
+    } else {
+      finalHtml = `${tailwindTag}${finalHtml}${bridgeScript}`;
+    }
 
     logs.push(`Rendered static entry ${htmlCandidate} in ${Date.now() - startMs}ms`);
 
@@ -810,7 +894,7 @@ export async function bundleCodeProject(
     'src/index.ts',
     'src/index.js',
   ];
-  let entryPath = mainEntryCandidates.find((p) => Boolean(filesMap[p])) || '';
+  let entryPath = mainEntryCandidates.find((p) => hasOwn(filesMap, p) && Boolean(filesMap[p])) || '';
 
   // For Next.js or App-only projects, synthesize a clean virtual bootstrap entry pointing to real App/Page component
   const virtualFiles: Record<string, VirtualCodeFile> = { ...filesMap };
@@ -820,8 +904,8 @@ export async function bundleCodeProject(
       (framework === 'nextjs' &&
         (Object.keys(filesMap).find((p) => /^(?:src\/)?app\/page\.(tsx|jsx|ts|js)$/.test(p)) ||
           Object.keys(filesMap).find((p) => /^(?:src\/)?pages\/index\.(tsx|jsx|ts|js)$/.test(p)))) ||
-      ['src/App.tsx', 'src/App.jsx', 'src/App.vue', 'App.tsx', 'App.vue'].find((p) =>
-        Boolean(filesMap[p])
+      ['src/App.tsx', 'src/App.jsx', 'src/App.vue', 'App.tsx', 'App.vue'].find(
+        (p) => hasOwn(filesMap, p) && Boolean(filesMap[p])
       ) ||
       '';
 
@@ -834,7 +918,7 @@ export async function bundleCodeProject(
         `pages/${cleanRoute}.tsx`,
         `pages/${cleanRoute}/index.tsx`,
         `src/pages/${cleanRoute}.tsx`,
-      ].find((p) => Boolean(filesMap[p]));
+      ].find((p) => hasOwn(filesMap, p) && Boolean(filesMap[p]));
       if (routeSpecific) targetRootComp = routeSpecific;
     }
 
@@ -862,7 +946,7 @@ export async function bundleCodeProject(
     if (framework === 'vue' || targetRootComp.endsWith('.vue')) {
       virtualFiles[entryPath] = {
         path: entryPath,
-        content: `import { createApp } from 'vue';\nimport RootComp from './${targetRootComp}';\ncreateApp(RootComp).mount('#root');`,
+        content: `import { createApp } from 'vue';\nimport RootComp from ${JSON.stringify(`./${targetRootComp}`)};\ncreateApp(RootComp).mount('#root');`,
         size: 120,
         language: 'javascript',
       };
@@ -873,12 +957,12 @@ export async function bundleCodeProject(
         'app/globals.css',
         'src/app/globals.css',
         'src/styles.css',
-      ].find((p) => Boolean(filesMap[p]));
+      ].find((p) => hasOwn(filesMap, p) && Boolean(filesMap[p]));
       virtualFiles[entryPath] = {
         path: entryPath,
         content: `import { createRoot } from 'react-dom/client';\n${
-          globalCss ? `import './${globalCss}';\n` : ''
-        }import RootComp from './${targetRootComp}';\nconst el = document.getElementById('root') || document.getElementById('app');\nif (el) createRoot(el).render(<RootComp />);`,
+          globalCss ? `import ${JSON.stringify(`./${globalCss}`)};\n` : ''
+        }import RootComp from ${JSON.stringify(`./${targetRootComp}`)};\nconst el = document.getElementById('root') || document.getElementById('app');\nif (el) createRoot(el).render(<RootComp />);`,
         size: 160,
         language: 'tsx',
       };
@@ -910,7 +994,7 @@ export async function bundleCodeProject(
         'process.env.NODE_ENV': '"development"',
         ...Object.fromEntries(
           Object.entries(envVars)
-            .filter(([k]) => k.startsWith('VITE_') || k.startsWith('NEXT_PUBLIC_'))
+            .filter(([k]) => /^(VITE_|NEXT_PUBLIC_)[A-Za-z0-9_]+$/.test(k))
             .map(([k, v]) => [`import.meta.env.${k}`, JSON.stringify(v)])
         ),
       },
@@ -919,7 +1003,7 @@ export async function bundleCodeProject(
           name: 'studio-virtual-fs',
           setup(build) {
             build.onResolve({ filter: /.*/ }, (args) => {
-              if (nextShims[args.path]) {
+              if (hasOwn(nextShims, args.path)) {
                 return { path: args.path, namespace: 'next-shim' };
               }
               const cleanedEntry = args.path.replace(/^\.\//, '');
@@ -946,13 +1030,13 @@ export async function bundleCodeProject(
             });
 
             build.onLoad({ filter: /.*/, namespace: 'next-shim' }, (args) => ({
-              contents: nextShims[args.path],
+              contents: hasOwn(nextShims, args.path) ? nextShims[args.path] : '',
               loader: 'js',
             }));
 
             build.onLoad({ filter: /.*/, namespace: 'vfs' }, (args) => {
-              const file = virtualFiles[args.path];
-              if (!file) {
+              const file = hasOwn(virtualFiles, args.path) ? virtualFiles[args.path] : undefined;
+              if (!file || typeof file.content !== 'string') {
                 return { errors: [{ text: `File not found in virtual workspace: ${args.path}` }] };
               }
 
@@ -1048,7 +1132,8 @@ export async function bundleCodeProject(
         importMap[pkg] = `https://esm.sh/vue@${vueVer}/dist/vue.esm-bundler.js`;
       } else {
         const rootName = pkg.startsWith('@') ? pkg.split('/').slice(0, 2).join('/') : pkg.split('/')[0];
-        const ver = (allDeps[rootName] || 'latest').replace(/^[\^~>=< ]+/, '');
+        const rawDepVer = hasOwn(allDeps, rootName) ? allDeps[rootName] : 'latest';
+        const ver = (rawDepVer || 'latest').replace(/^[\^~>=< ]+/, '');
         const verTag = ver === 'latest' ? '' : `@${ver}`;
         const subPath = pkg.slice(rootName.length);
         const depsQuery = framework === 'react' || framework === 'nextjs' ? `?deps=react@${reactVer},react-dom@${reactVer}` : '';
@@ -1057,7 +1142,10 @@ export async function bundleCodeProject(
     }
 
     // Read base index.html if present for font links/title
-    const baseHtml = filesMap['index.html']?.content || '';
+    const baseHtml =
+      hasOwn(filesMap, 'index.html') && typeof filesMap['index.html']?.content === 'string'
+        ? filesMap['index.html'].content
+        : '';
     const titleMatch = baseHtml.match(/<title>([\s\S]*?)<\/title>/i);
     const pageTitle = titleMatch ? titleMatch[1] : 'Live Runtime Preview';
     const headExtras = Array.from(
@@ -1070,8 +1158,8 @@ export async function bundleCodeProject(
       ? '<script src="https://cdn.tailwindcss.com"></script>'
       : '';
 
-    const escapedJs = jsOut.replace(/<\/script>/gi, '<\\/script>');
-    const escapedCss = cssOut.replace(/<\/style>/gi, '<\\/style>');
+    const escapedJs = jsOut.replace(/<\/script/gi, '<\\/script');
+    const escapedCss = cssOut.replace(/<\/style/gi, '<\\/style');
     const safeTitle = pageTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const finalHtml = `<!doctype html>
 <html lang="en">
@@ -1081,7 +1169,7 @@ export async function bundleCodeProject(
   <title>${safeTitle}</title>
   ${headExtras}
   ${tailwindTag}
-  <script type="importmap">${JSON.stringify({ imports: importMap })}</script>
+  <script type="importmap">${JSON.stringify({ imports: importMap }).replace(/</g, '\\u003c')}</script>
   <style id="studio-bundled-css">${escapedCss}</style>
 </head>
 <body>

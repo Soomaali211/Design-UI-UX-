@@ -347,7 +347,12 @@ export const SettingsModal: React.FC<Props> = ({
   const busy = Boolean(storageBusyMsg);
 
   return (
-    <div className="fixed inset-0 z-[1200] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      className="fixed inset-0 z-[1200] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6"
+    >
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 bg-[#181A1F] text-white flex items-center justify-between gap-3 shrink-0">

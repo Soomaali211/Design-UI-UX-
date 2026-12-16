@@ -31,6 +31,27 @@ if (pkg.version !== meta.version) {
   }
 }
 
+// 1b. Sync package-lock.json root version if present
+const lockPath = path.join(ROOT, 'package-lock.json');
+if (fs.existsSync(lockPath)) {
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  const rootEntry = lock.packages && typeof lock.packages === 'object' ? lock.packages[''] : null;
+  const topMismatch = lock.version !== meta.version;
+  const rootMismatch = rootEntry && typeof rootEntry === 'object' && rootEntry.version !== meta.version;
+  if (topMismatch || rootMismatch) {
+    if (checkOnly) {
+      console.error(`package-lock.json version is out of sync with version.json "${meta.version}"`);
+      mismatchCount++;
+    } else {
+      lock.version = meta.version;
+      if (rootEntry && typeof rootEntry === 'object') {
+        rootEntry.version = meta.version;
+      }
+      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf8');
+    }
+  }
+}
+
 // 2. Sync src/config/releaseConfig.ts
 const releaseConfigPath = path.join(ROOT, 'src', 'config', 'releaseConfig.ts');
 fs.mkdirSync(path.dirname(releaseConfigPath), { recursive: true });

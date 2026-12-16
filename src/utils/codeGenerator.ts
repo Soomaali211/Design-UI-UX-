@@ -15,26 +15,63 @@ function resolveShadowCss(level: CanvasElement['appearance']['shadow']): string 
   }
 }
 
+function sanitizeSafeHttpUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeSafeImageUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (
+    /^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed) ||
+    /^data:image\/svg\+xml;(?:utf8|charset=utf-8),/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return sanitizeSafeHttpUrl(trimmed);
+}
+
+function sanitizeCommentText(str: string): string {
+  return String(str ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\*\//g, '* /')
+    .replace(/<\/(script|style)/gi, '<\\/$1');
+}
+
+function sanitizeCssValue(str: string): string {
+  return String(str ?? '').replace(/[;{}<>]/g, '');
+}
+
 export function generateCssTokens(project: ProjectState): string {
   const ds = project.designSystem;
   const isDark = ds.themeMode === 'dark' || ds.visualStyles.includes('dark_ui');
-  const bg = ds.backgroundColor || (isDark ? '#0B1120' : '#F8FAFC');
-  const surface = ds.surfaceColor || (isDark ? '#131C31' : '#FFFFFF');
-  const border = ds.borderColor || (isDark ? '#24314D' : '#E2E8F0');
-  const text = ds.textColor || (isDark ? '#F1F5F9' : '#0F172A');
-  const muted = ds.mutedColor || (isDark ? '#94A3B8' : '#64748B');
+  const bg = sanitizeCssValue(ds.backgroundColor || (isDark ? '#0B1120' : '#F8FAFC'));
+  const surface = sanitizeCssValue(ds.surfaceColor || (isDark ? '#131C31' : '#FFFFFF'));
+  const border = sanitizeCssValue(ds.borderColor || (isDark ? '#24314D' : '#E2E8F0'));
+  const text = sanitizeCssValue(ds.textColor || (isDark ? '#F1F5F9' : '#0F172A'));
+  const muted = sanitizeCssValue(ds.mutedColor || (isDark ? '#94A3B8' : '#64748B'));
 
-  return `/* ${project.metadata.name} — Design System Tokens */
+  return `/* ${sanitizeCommentText(project.metadata.name)} — Design System Tokens */
 :root {
-  --color-primary: ${ds.primaryColor};
-  --color-secondary: ${ds.secondaryColor};
-  --color-accent: ${ds.accentColor};
+  --color-primary: ${sanitizeCssValue(ds.primaryColor)};
+  --color-secondary: ${sanitizeCssValue(ds.secondaryColor)};
+  --color-accent: ${sanitizeCssValue(ds.accentColor)};
   --color-bg: ${bg};
   --color-surface: ${surface};
   --color-border: ${border};
   --color-text: ${text};
   --color-text-muted: ${muted};
-  --font-family: "${ds.fontFamily}", system-ui, -apple-system, sans-serif;
+  --font-family: ${JSON.stringify(sanitizeCssValue(ds.fontFamily))}, system-ui, -apple-system, sans-serif;
   --font-size-base: ${ds.fontScale === 'compact' ? '14px' : ds.fontScale === 'spacious' ? '18px' : '16px'};
   --radius-base: ${ds.radius}px;
   --spacing-unit: ${ds.spacingUnit}px;
@@ -129,9 +166,9 @@ th, td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); text-a
 
 export function generateAppJs(project: ProjectState): string {
   const firstPageId = project.pages.find((p) => p.isHome)?.id || project.pages[0]?.id || 'page_home';
-  return `// ${project.metadata.name} — Interactive Application Runtime Script
+  return `// ${sanitizeCommentText(project.metadata.name)} — Interactive Application Runtime Script
 (function () {
-  var currentPageId = ${JSON.stringify(firstPageId)};
+  var currentPageId = ${JSON.stringify(firstPageId).replace(/</g, '\\u003c')};
 
   function showPage(id) {
     currentPageId = id;
@@ -329,9 +366,11 @@ function buildActionOnClick(el: CanvasElement): string {
     case 'toggle_visibility':
       if (el.advanced.targetElementId) return `toggleAppElement(${JSON.stringify(el.advanced.targetElementId)})`;
       break;
-    case 'external_url':
-      if (el.advanced.externalUrl) return `window.location.href=${JSON.stringify(el.advanced.externalUrl)}`;
+    case 'external_url': {
+      const safeExternal = sanitizeSafeHttpUrl(el.advanced.externalUrl);
+      if (safeExternal) return `window.location.href=${JSON.stringify(safeExternal)}`;
       break;
+    }
     default:
       break;
   }
@@ -392,31 +431,35 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
       : ''
   }`;
 
-  const style = `background:${el.appearance.background};color:${el.appearance.textColor};border:${el.appearance.borderWidth}px solid ${el.appearance.borderColor};border-radius:${el.appearance.borderRadius}px;padding:${el.layout.padding}px;margin:${el.layout.margin}px;opacity:${el.appearance.opacity};text-align:${el.appearance.textAlign};box-shadow:${shadow};font-size:${el.appearance.fontSize}px;font-weight:${el.appearance.fontWeight};${typoCss}`;
+  const safeId = escapeHtml(el.id);
+  const rawStyle = `background:${sanitizeCssValue(el.appearance.background)};color:${sanitizeCssValue(el.appearance.textColor)};border:${el.appearance.borderWidth}px solid ${sanitizeCssValue(el.appearance.borderColor)};border-radius:${el.appearance.borderRadius}px;padding:${el.layout.padding}px;margin:${el.layout.margin}px;opacity:${el.appearance.opacity};text-align:${sanitizeCssValue(el.appearance.textAlign)};box-shadow:${shadow};font-size:${el.appearance.fontSize}px;font-weight:${sanitizeCssValue(String(el.appearance.fontWeight))};${typoCss}`;
+  const style = escapeHtml(rawStyle);
+  const safeDisplayCss = escapeHtml(displayCss);
+  const safeBorderColor = escapeHtml(sanitizeCssValue(el.appearance.borderColor));
   const clickCode = escapeHtml(buildActionOnClick(el));
 
   if (el.type === 'divider') {
-    return `<hr id="el-${el.id}" class="${visClasses}" style="border:none;border-top:2px solid ${el.appearance.borderColor};margin:8px 0" />`;
+    return `<hr id="el-${safeId}" class="${visClasses}" style="border:none;border-top:2px solid ${safeBorderColor};margin:8px 0" />`;
   }
   if (el.type === 'spacer') {
-    return `<div id="el-${el.id}" class="${visClasses}" style="height:${el.frame.height}px"></div>`;
+    return `<div id="el-${safeId}" class="${visClasses}" style="height:${el.frame.height}px"></div>`;
   }
   if (el.type === 'heading') {
-    return `<h2 id="el-${el.id}" class="el-block ${visClasses}" style="${style}">${title}${childrenHtml}</h2>`;
+    return `<h2 id="el-${safeId}" class="el-block ${visClasses}" style="${style}">${title}${childrenHtml}</h2>`;
   }
   if (el.type === 'badge') {
-    return `<span id="el-${el.id}" class="el-block ${visClasses}" style="${style};display:inline-block;padding:4px 10px">${title}</span>`;
+    return `<span id="el-${safeId}" class="el-block ${visClasses}" style="${style};display:inline-block;padding:4px 10px">${title}</span>`;
   }
   if (el.type === 'input' || el.type === 'textarea') {
     const field =
       el.type === 'textarea'
         ? `<textarea rows="3" placeholder="${escapeHtml(el.content.placeholder || title)}" style="width:100%"></textarea>`
         : `<input type="text" placeholder="${escapeHtml(el.content.placeholder || title)}" style="width:100%" />`;
-    return `<div id="el-${el.id}" class="el-block ${visClasses}" style="${style}"><label style="display:block;font-weight:600;margin-bottom:6px">${title}</label>${field}</div>`;
+    return `<div id="el-${safeId}" class="el-block ${visClasses}" style="${style}"><label style="display:block;font-weight:600;margin-bottom:6px">${title}</label>${field}</div>`;
   }
   if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'toggle') {
     const typeAttr = el.type === 'radio' ? 'radio' : 'checkbox';
-    return `<label id="el-${el.id}" class="el-block ${visClasses}" style="${style};display:flex;align-items:center;gap:8px;cursor:pointer"><input type="${typeAttr}" ${
+    return `<label id="el-${safeId}" class="el-block ${visClasses}" style="${style};display:flex;align-items:center;gap:8px;cursor:pointer"><input type="${typeAttr}" ${
       el.content.checked ? 'checked' : ''
     } /><span>${title}</span></label>`;
   }
@@ -424,49 +467,48 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
     const links = pages
       .filter((p) => p.showInNav)
       .sort((a, b) => a.order - b.order)
-      .map(
-        (p) =>
-          `<a href="#${p.id}" data-nav-page="${p.id}" onclick="showPage('${p.id}');return false;" class="nav-link">${escapeHtml(
-            p.name
-          )}</a>`
-      )
+      .map((p) => {
+        const safePageId = escapeHtml(p.id);
+        const navClick = escapeHtml(`showPage(${JSON.stringify(p.id)});return false;`);
+        return `<a href="#${safePageId}" data-nav-page="${safePageId}" onclick="${navClick}" class="nav-link">${escapeHtml(
+          p.name
+        )}</a>`;
+      })
       .join('');
-    return `<header id="el-${el.id}" class="el-block el-header ${hoverCls} ${visClasses}" style="${style}"><strong>${title}</strong><nav class="nav-row">${links}</nav><button type="button" class="btn-primary" onclick="${clickCode}">${btn}</button>${childrenHtml}</header>`;
+    return `<header id="el-${safeId}" class="el-block el-header ${hoverCls} ${visClasses}" style="${style}"><strong>${title}</strong><nav class="nav-row">${links}</nav><button type="button" class="btn-primary" onclick="${clickCode}">${btn}</button>${childrenHtml}</header>`;
   }
   if (el.type === 'hero') {
-    return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h1 style="margin:0 0 8px">${title}</h1><p class="muted">${sub}</p><div style="margin-top:14px"><button type="button" class="btn-primary" onclick="${clickCode}">${btn}</button></div>${childrenHtml}</section>`;
+    return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h1 style="margin:0 0 8px">${title}</h1><p class="muted">${sub}</p><div style="margin-top:14px"><button type="button" class="btn-primary" onclick="${clickCode}">${btn}</button></div>${childrenHtml}</section>`;
   }
   if (el.type === 'button' || el.type === 'modal_trigger') {
-    return `<div id="el-${el.id}" class="${visClasses}"><button type="button" class="el-block btn-primary ${hoverCls}" style="${style}" onclick="${clickCode}">${btn}</button></div>`;
+    return `<div id="el-${safeId}" class="${visClasses}"><button type="button" class="el-block btn-primary ${hoverCls}" style="${style}" onclick="${clickCode}">${btn}</button></div>`;
   }
   if (el.type === 'grid' || el.type === 'pricing') {
     if (childrenHtml) {
-      return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}${displayCss}">${childrenHtml}</section>`;
+      return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}${safeDisplayCss}">${childrenHtml}</section>`;
     }
     const cols = Math.max(1, Math.min(4, el.layout.gridCols || 3));
     const cards = (el.content.items || ['Item 1', 'Item 2', 'Item 3'])
-      .map(
-        (item) =>
-          `<div class="sub-card"><strong>${escapeHtml(item)}</strong><p class="muted">Synchronized with global design tokens.</p>${
-            el.type === 'pricing'
-              ? `<button type="button" class="btn-primary" style="margin-top:10px;width:100%" onclick="toast('Selected ${escapeHtml(
-                  item
-                )}')">${btn}</button>`
-              : ''
-          }</div>`
-      )
+      .map((item) => {
+        const itemClick = escapeHtml(`toast(${JSON.stringify(`Selected ${item}`)})`);
+        return `<div class="sub-card"><strong>${escapeHtml(item)}</strong><p class="muted">Synchronized with global design tokens.</p>${
+          el.type === 'pricing'
+            ? `<button type="button" class="btn-primary" style="margin-top:10px;width:100%" onclick="${itemClick}">${btn}</button>`
+            : ''
+        }</div>`;
+      })
       .join('');
-    return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3><div class="sub-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${el.layout.gap}px">${cards}</div></section>`;
+    return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3><div class="sub-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${el.layout.gap}px">${cards}</div></section>`;
   }
   if (el.type === 'form') {
-    return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3>${
+    return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3>${
       sub ? `<p class="muted">${sub}</p>` : ''
     }<form onsubmit="event.preventDefault();toast('Form submitted')">${
       childrenHtml || `<input type="email" required placeholder="${escapeHtml(el.content.placeholder || 'name@company.com')}" />`
     }<button type="submit" class="btn-primary">${btn}</button></form></section>`;
   }
   if (el.type === 'search_bar') {
-    return `<section id="el-${el.id}" class="el-block ${visClasses}" style="${style}"><input type="search" oninput="filterAppTables(this.value)" placeholder="${escapeHtml(
+    return `<section id="el-${safeId}" class="el-block ${visClasses}" style="${style}"><input type="search" oninput="filterAppTables(this.value)" placeholder="${escapeHtml(
       el.content.placeholder || 'Search records...'
     )}" style="width:100%" /></section>`;
   }
@@ -480,7 +522,7 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
           )}</td><td style="text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(cols[3] || '')}</td></tr>`
       )
       .join('');
-    return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3><table data-filterable="true"><thead><tr><th>Item</th><th>Owner</th><th>Status</th><th style="text-align:right">Value</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+    return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><h3 style="margin:0">${title}</h3><table data-filterable="true"><thead><tr><th>Item</th><th>Owner</th><th>Status</th><th style="text-align:right">Value</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   }
   if (el.type === 'chart') {
     const bars = (el.content.items || ['Mon:48', 'Tue:72', 'Wed:61', 'Thu:88', 'Fri:94'])
@@ -492,7 +534,7 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
         )}</small></div>`;
       })
       .join('');
-    return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${title}</h3><span style="color:var(--color-accent);font-weight:700">${sub}</span></div><div class="chart-bars">${bars}</div></section>`;
+    return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${title}</h3><span style="color:var(--color-accent);font-weight:700">${sub}</span></div><div class="chart-bars">${bars}</div></section>`;
   }
   if (el.type === 'tabs') {
     const tabs = (el.content.items || ['Overview', 'Metrics', 'Activity'])
@@ -503,7 +545,7 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
           )}</button>`
       )
       .join('');
-    return `<section id="el-${el.id}" class="el-block ${visClasses}" data-tab-group="true" style="${style}"><div class="tab-strip">${tabs}</div><p class="muted" data-tab-panel="true">${
+    return `<section id="el-${safeId}" class="el-block ${visClasses}" data-tab-group="true" style="${style}"><div class="tab-strip">${tabs}</div><p class="muted" data-tab-panel="true">${
       body || 'Select a tab to inspect content.'
     }</p></section>`;
   }
@@ -511,18 +553,19 @@ function renderElementToHtml(el: CanvasElement, allElements: CanvasElement[], pa
     const opts = (el.content.items || ['Option A', 'Option B'])
       .map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`)
       .join('');
-    return `<section id="el-${el.id}" class="el-block ${visClasses}" style="${style}"><label style="display:block;font-weight:600;margin-bottom:6px">${title}</label><select onchange="toast('Selected ' + this.value)">${opts}</select></section>`;
+    return `<section id="el-${safeId}" class="el-block ${visClasses}" style="${style}"><label style="display:block;font-weight:600;margin-bottom:6px">${title}</label><select onchange="toast('Selected ' + this.value)">${opts}</select></section>`;
   }
   if (el.type === 'image') {
-    return el.content.imageUrl
-      ? `<figure id="el-${el.id}" class="el-block ${visClasses}" style="${style};margin:0"><img src="${escapeHtml(
-          el.content.imageUrl
-        )}" alt="${title}" style="width:100%;max-height:320px;object-fit:${el.appearance.objectFit};border-radius:calc(${
+    const safeImgUrl = sanitizeSafeImageUrl(el.content.imageUrl);
+    return safeImgUrl
+      ? `<figure id="el-${safeId}" class="el-block ${visClasses}" style="${style};margin:0"><img src="${escapeHtml(
+          safeImgUrl
+        )}" alt="${title}" style="width:100%;max-height:320px;object-fit:${escapeHtml(sanitizeCssValue(el.appearance.objectFit))};border-radius:calc(${
           el.appearance.borderRadius
         }px * 0.7)" /></figure>`
-      : `<section id="el-${el.id}" class="el-block ${visClasses}" style="${style}"><strong>${title}</strong><p class="muted">${sub}</p></section>`;
+      : `<section id="el-${safeId}" class="el-block ${visClasses}" style="${style}"><strong>${title}</strong><p class="muted">${sub}</p></section>`;
   }
-  return `<section id="el-${el.id}" class="el-block ${hoverCls} ${visClasses}" style="${style}${displayCss}"><h3 style="margin:0">${title}</h3>${
+  return `<section id="el-${safeId}" class="el-block ${hoverCls} ${visClasses}" style="${style}${safeDisplayCss}"><h3 style="margin:0">${title}</h3>${
     sub ? `<div class="metric">${sub}</div>` : ''
   }${body ? `<p class="muted">${body}</p>` : ''}${childrenHtml}</section>`;
 }
@@ -535,7 +578,7 @@ export function generateProductionHtml(project: ProjectState): string {
     .slice()
     .sort((a, b) => a.order - b.order)
     .map(
-      (page) => `    <div id="view-${page.id}" class="page-view${page.id === homePageId ? ' is-active' : ''}">
+      (page) => `    <div id="view-${escapeHtml(page.id)}" class="page-view${page.id === homePageId ? ' is-active' : ''}">
       ${getRootPageElements(page)
         .map((el) => renderElementToHtml(el, page.elements, project.pages))
         .filter(Boolean)
@@ -544,6 +587,9 @@ export function generateProductionHtml(project: ProjectState): string {
     )
     .join('\n');
 
+  const safeStylesCss = stylesCss.replace(/<\/style/gi, '<\\/style');
+  const safeAppJs = appJs.replace(/<\/script/gi, '<\\/script');
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -551,7 +597,7 @@ export function generateProductionHtml(project: ProjectState): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(project.metadata.name)}</title>
   <style>
-${stylesCss}
+${safeStylesCss}
   </style>
 </head>
 <body>
@@ -569,7 +615,7 @@ ${pagesHtml}
     </div>
   </div>
   <script>
-${appJs}
+${safeAppJs}
   </script>
 </body>
 </html>`;
@@ -587,7 +633,7 @@ function serializeReactTreeElements(elements: CanvasElement[]): unknown[] {
     buttonText: e.content.buttonText,
     placeholder: e.content.placeholder,
     items: e.content.items,
-    imageUrl: e.content.imageUrl,
+    imageUrl: sanitizeSafeImageUrl(e.content.imageUrl) || undefined,
     display: e.layout.display,
     flexDirection: e.layout.flexDirection,
     stackMode: e.layout.stackMode,
@@ -604,7 +650,7 @@ function serializeReactTreeElements(elements: CanvasElement[]): unknown[] {
     interactionAction: e.advanced.interactionAction,
     targetPageId: e.advanced.targetPageId,
     targetElementId: e.advanced.targetElementId,
-    externalUrl: e.advanced.externalUrl,
+    externalUrl: sanitizeSafeHttpUrl(e.advanced.externalUrl) || undefined,
     toastMessage: e.advanced.toastMessage,
     children: elements
       .filter((c) => c.visible && c.parentId === e.id)
@@ -681,7 +727,14 @@ export default function App() {
       return;
     }
     if (el.interactionAction === 'external_url' && el.externalUrl) {
-      window.location.href = el.externalUrl;
+      try {
+        const u = new URL(el.externalUrl);
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          window.location.href = u.toString();
+        }
+      } catch {
+        // Ignore invalid URL
+      }
       return;
     }
     const msg = el.toastMessage || (el.name + ' triggered');
@@ -952,7 +1005,14 @@ export default function ApprovedWebApp() {
       return;
     }
     if (el.interactionAction === 'external_url' && el.externalUrl) {
-      window.location.href = el.externalUrl;
+      try {
+        const u = new URL(el.externalUrl);
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          window.location.href = u.toString();
+        }
+      } catch {
+        // Ignore invalid URL
+      }
       return;
     }
     const msg = el.toastMessage || \`\${el.name} activated\`;
@@ -1079,7 +1139,7 @@ export default function ApprovedWebApp() {
             backgroundColor: isDark ? '#131C31' : '#FFFFFF',
           }}
         >
-          <strong style={{ fontSize: 16 }}>${escapeHtml(project.metadata.name)}</strong>
+          <strong style={{ fontSize: 16 }}>{${JSON.stringify(project.metadata.name)}}</strong>
           <nav style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {PAGES.map((p) => (
               <button
@@ -1144,7 +1204,7 @@ export function generateRunnableCodeProjectFiles(
       .slice()
       .sort((a, b) => a.order - b.order)
       .map(
-        (page) => `    <div id="view-${page.id}" class="page-view${page.id === homePageId ? ' is-active' : ''}">
+        (page) => `    <div id="view-${escapeHtml(page.id)}" class="page-view${page.id === homePageId ? ' is-active' : ''}">
       ${getRootPageElements(page)
         .map((el) => renderElementToHtml(el, page.elements, project.pages))
         .filter(Boolean)
@@ -1240,5 +1300,6 @@ function escapeHtml(str: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -104,7 +104,12 @@ function escapeXml(str: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeCssVal(str: string): string {
+  return escapeXml(String(str || '').replace(/[;{}<>]/g, '').trim());
 }
 
 function exportElementFile(el: CanvasElement, format: 'svg' | 'json' | 'html', scale: number) {
@@ -115,7 +120,7 @@ function exportElementFile(el: CanvasElement, format: 'svg' | 'json' | 'html', s
     return;
   }
   if (format === 'html') {
-    const html = `<div id="el-${escapeXml(el.id)}" style="width:${el.frame.width}px;min-height:${el.frame.height}px;background:${escapeXml(el.appearance.background)};color:${escapeXml(el.appearance.textColor)};border:${el.appearance.borderWidth}px solid ${escapeXml(el.appearance.borderColor)};border-radius:${el.appearance.borderRadius}px;padding:${el.layout.padding}px;font-family:system-ui,sans-serif;font-size:${el.appearance.fontSize}px;">\n  <strong>${escapeXml(el.content.title || el.name)}</strong>${el.content.subtitle ? `\n  <p>${escapeXml(el.content.subtitle)}</p>` : ''}\n</div>\n`;
+    const html = `<div id="el-${escapeXml(el.id)}" style="width:${Number(el.frame.width) || 0}px;min-height:${Number(el.frame.height) || 0}px;background:${sanitizeCssVal(el.appearance.background)};color:${sanitizeCssVal(el.appearance.textColor)};border:${Number(el.appearance.borderWidth) || 0}px solid ${sanitizeCssVal(el.appearance.borderColor)};border-radius:${Number(el.appearance.borderRadius) || 0}px;padding:${Number(el.layout.padding) || 0}px;font-family:system-ui,sans-serif;font-size:${Number(el.appearance.fontSize) || 14}px;">\n  <strong>${escapeXml(el.content.title || el.name)}</strong>${el.content.subtitle ? `\n  <p>${escapeXml(el.content.subtitle)}</p>` : ''}\n</div>\n`;
     const blob = new Blob([html], { type: 'text/html' });
     triggerFileDownload(blob, `${safeName}.html`);
     return;
@@ -186,6 +191,22 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const [copyTargetPageId, setCopyTargetPageId] = useState<string>('');
   const [exportFormat, setExportFormat] = useState<'svg' | 'json' | 'html'>('svg');
   const [exportScale, setExportScale] = useState<1 | 2 | 3>(2);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!workspace.rightOpen) {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    }
+  }, [workspace.rightOpen]);
+
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    },
+    []
+  );
 
   if (!workspace.rightOpen) return null;
 
@@ -199,6 +220,11 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const primary = selectedElements[0] || null;
   const selectedIds = selectedElements.map((e) => e.id);
   const showElementInspector = Boolean(primary && workspace.selectionTarget === 'element');
+  const validCopyTarget = project.pages.some(
+    (p) => p.id === copyTargetPageId && p.id !== activePage.id
+  )
+    ? copyTargetPageId
+    : '';
 
   const patchSelected = (updater: (el: CanvasElement) => CanvasElement) => {
     if (selectedIds.length === 0) return;
@@ -249,7 +275,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     const startX = e.clientX;
     const startW = workspace.rightWidth;
     const maxW = Math.min(420, Math.max(260, viewportWidth - 120));
-    bindCancelablePointerSession(
+    resizeCleanupRef.current?.();
+    resizeCleanupRef.current = bindCancelablePointerSession(
       window,
       (ev) => {
         const next = Math.max(260, Math.min(maxW, Math.round(startW - (ev.clientX - startX))));
@@ -466,6 +493,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 {selectedElements.length === 1 ? (
                   <input
                     type="text"
+                    aria-label="Layer name"
                     value={primary!.name}
                     onChange={(e) => patchSelected((el) => ({ ...el, name: e.target.value }))}
                     className="flex-1 min-w-0 h-8 px-2 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-900"
@@ -479,6 +507,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   type="button"
                   onClick={() => patchSelected((el) => ({ ...el, visible: !el.visible }))}
                   title={primary!.visible ? 'Hide' : 'Show'}
+                  aria-label={primary!.visible ? 'Hide selected layers' : 'Show selected layers'}
                   className="h-8 w-8 rounded border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer shrink-0"
                 >
                   {primary!.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -487,6 +516,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   type="button"
                   onClick={() => patchSelected((el) => ({ ...el, locked: !el.locked }))}
                   title={primary!.locked ? 'Unlock' : 'Lock'}
+                  aria-label={primary!.locked ? 'Unlock selected layers' : 'Lock selected layers'}
                   className="h-8 w-8 rounded border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer shrink-0"
                 >
                   {primary!.locked ? <Lock className="w-3.5 h-3.5 text-amber-600" /> : <Unlock className="w-3.5 h-3.5" />}
@@ -526,6 +556,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                           type="button"
                           onClick={() => onAlignSelected(a.id)}
                           title={a.title}
+                          aria-label={a.title}
                           className="h-8 rounded hover:bg-slate-100 border border-transparent hover:border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
                         >
                           <Icon className="w-3.5 h-3.5" />
@@ -839,11 +870,11 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                             className="hidden"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
-                              if (!f) return;
+                              e.target.value = '';
+                              if (!f || !f.type.startsWith('image/') || f.size > 5 * 1024 * 1024) return;
                               const reader = new FileReader();
                               reader.onload = () => patchContent({ imageUrl: String(reader.result || '') }, 'imageUrl');
                               reader.readAsDataURL(f);
-                              e.target.value = '';
                             }}
                           />
                         </label>
@@ -1138,7 +1169,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   {project.pages.length > 1 && (
                     <div className="flex items-center gap-1.5">
                       <select
-                        value={copyTargetPageId}
+                        value={validCopyTarget}
                         onChange={(e) => setCopyTargetPageId(e.target.value)}
                         className="flex-1 min-w-0 h-8 px-2 rounded border border-slate-200 bg-white text-xs"
                       >
@@ -1151,10 +1182,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       </select>
                       <button
                         type="button"
-                        disabled={!copyTargetPageId}
+                        disabled={!validCopyTarget}
                         onClick={() => {
-                          if (copyTargetPageId) {
-                            onCopyToPage(copyTargetPageId);
+                          if (validCopyTarget) {
+                            onCopyToPage(validCopyTarget);
                             setCopyTargetPageId('');
                           }
                         }}

@@ -40,13 +40,19 @@ async function startServer() {
 
   app.post('/api/code/bundle', async (req, res) => {
     const filesObj = req.body?.files;
-    if (!filesObj || typeof filesObj !== 'object') {
+    if (!filesObj || typeof filesObj !== 'object' || Array.isArray(filesObj)) {
       res.status(400).json({ error: 'Missing virtual project files map.' });
+      return;
+    }
+    if (Object.keys(filesObj).length > 500) {
+      res.status(400).json({ error: 'Project exceeds the maximum allowed number of files.' });
       return;
     }
     const activeRoute = typeof req.body?.activeRoute === 'string' ? req.body.activeRoute : '/';
     const envVars =
-      req.body?.envVars && typeof req.body.envVars === 'object' ? req.body.envVars : {};
+      req.body?.envVars && typeof req.body.envVars === 'object' && !Array.isArray(req.body.envVars)
+        ? req.body.envVars
+        : {};
     try {
       const result = await bundleCodeProject(
         filesObj as Record<string, VirtualCodeFile>,
@@ -55,9 +61,10 @@ async function startServer() {
       );
       res.json(result);
     } catch (err) {
+      console.error('[code/bundle]', err);
       res.status(500).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Runtime bundler failed.',
+        error: 'Runtime bundler failed.',
       });
     }
   });
@@ -67,17 +74,13 @@ async function startServer() {
     if (!key) {
       res.json({
         connected: false,
-        provider: 'gemini',
-        model: 'gemini-4-hydrogen',
         message: 'No AI service is connected. Configure GEMINI_API_KEY in Settings > Secrets to enable live AI canvas mutations.',
       });
       return;
     }
     res.json({
       connected: true,
-      provider: 'gemini',
-      model: 'gemini-4-hydrogen',
-      message: 'Gemini AI design engine connected and ready.',
+      message: 'AI design engine connected and ready.',
     });
   });
 
@@ -92,9 +95,12 @@ async function startServer() {
       return;
     }
 
-    const body = req.body || {};
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
-    const context = body.context && typeof body.context === 'object' ? body.context : {};
+    const context =
+      body.context && typeof body.context === 'object' && !Array.isArray(body.context)
+        ? body.context
+        : {};
     const dialogueHistory = Array.isArray(body.history)
       ? body.history
           .slice(-4)
@@ -191,25 +197,41 @@ Return a single JSON object with these exact top-level keys:
         },
       });
 
-      const rawText = (response.text || '{}').trim();
-      const parsed = JSON.parse(rawText);
+      const rawText = (response.text || '{}')
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const rawParsed: unknown = JSON.parse(rawText || '{}');
+      const parsed =
+        rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)
+          ? (rawParsed as Record<string, unknown>)
+          : {};
       const needsClarification = Boolean(parsed.needsClarification);
-      const rawOperations: Record<string, unknown>[] = needsClarification
+      const rawOperations: unknown[] = needsClarification
         ? []
         : Array.isArray(parsed.operations)
         ? parsed.operations
         : [];
 
-      const positiveOnlyKeys = new Set(['width', 'height', 'fontSize', 'gridCols', 'spacingUnit', 'x', 'y']);
+      const positiveOnlyKeys = new Set(['width', 'height', 'fontSize', 'gridCols', 'spacingUnit']);
+      const nonNegativeKeys = new Set(['x', 'y', 'padding', 'gap', 'borderRadius', 'borderWidth', 'radius']);
       const operations = rawOperations
-        .filter((op) => op && typeof op.type === 'string')
+        .filter(
+          (op): op is Record<string, unknown> =>
+            Boolean(op && typeof op === 'object' && !Array.isArray(op) && typeof (op as { type?: unknown }).type === 'string')
+        )
         .map((op) => {
           const cleaned: Record<string, unknown> = { type: op.type };
           for (const [k, v] of Object.entries(op)) {
             if (k === 'type' || v === null || v === undefined) continue;
             if (typeof v === 'string' && v.trim() === '') continue;
             if (Array.isArray(v) && v.length === 0) continue;
-            if (typeof v === 'number' && positiveOnlyKeys.has(k) && v <= 0) continue;
+            if (typeof v === 'number') {
+              if (!Number.isFinite(v)) continue;
+              if (positiveOnlyKeys.has(k) && v <= 0) continue;
+              if (nonNegativeKeys.has(k) && v < 0) continue;
+            }
             cleaned[k] = v;
           }
           return cleaned;
@@ -237,10 +259,10 @@ Return a single JSON object with these exact top-level keys:
         operations,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to execute AI design command.';
+      console.error('[ai/design]', err);
       res.status(502).json({
         code: 'AI_REQUEST_FAILED',
-        error: `Cilad adeegga AI ah ayaa dhacday (${msg}). Fadlan mar kale isku day ama hubi xiriirka adeegga.`,
+        error: 'Cilad adeegga AI ah ayaa dhacday. Fadlan mar kale isku day ama hubi xiriirka adeegga.',
       });
     }
   });
@@ -264,4 +286,7 @@ Return a single JSON object with these exact top-level keys:
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[server] Fatal startup error:', err);
+  process.exit(1);
+});

@@ -306,10 +306,16 @@ export function loadProjectById(id: string): ProjectState | null {
   try {
     const raw = localStorage.getItem(PROJECT_DATA_PREFIX + id);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as ProjectState;
-    if (parsed && Array.isArray(parsed.pages)) {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      isRecord(parsed) &&
+      isRecord(parsed.metadata) &&
+      isRecord(parsed.designSystem) &&
+      Array.isArray(parsed.pages) &&
+      parsed.pages.length > 0
+    ) {
       localStorage.setItem(ACTIVE_PROJECT_KEY, id);
-      return parsed;
+      return normalizeVisualProject(parsed);
     }
     return null;
   } catch {
@@ -1547,6 +1553,14 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory(state, {
         ...present,
         reusableComponents: present.reusableComponents.filter((c) => c.id !== action.componentId),
+        pages: present.pages.map((page) => ({
+          ...page,
+          elements: page.elements.map((el) =>
+            el.sourceComponentId === action.componentId
+              ? { ...el, sourceComponentId: undefined, overriddenProps: undefined }
+              : el
+          ),
+        })),
       });
 
     case 'UPDATE_APPROVAL':
@@ -1561,7 +1575,10 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       for (const op of action.operations) {
         if (op.type === 'update_design_system') {
           const nextDs = { ...working.designSystem };
-          if (op.baseSystem && DESIGN_SYSTEM_PRESETS[op.baseSystem]) {
+          if (
+            op.baseSystem &&
+            Object.prototype.hasOwnProperty.call(DESIGN_SYSTEM_PRESETS, op.baseSystem)
+          ) {
             nextDs.baseSystem = op.baseSystem;
           }
           if (Array.isArray(op.visualStyles) && op.visualStyles.length > 0) {
@@ -1573,9 +1590,13 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           if (op.primaryColor) nextDs.primaryColor = op.primaryColor;
           if (op.secondaryColor) nextDs.secondaryColor = op.secondaryColor;
           if (op.accentColor) nextDs.accentColor = op.accentColor;
-          if (typeof op.radius === 'number') nextDs.radius = Math.max(0, Math.min(24, op.radius));
+          if (typeof op.radius === 'number' && Number.isFinite(op.radius)) {
+            nextDs.radius = Math.max(0, Math.min(24, op.radius));
+          }
           if (op.shadow) nextDs.shadow = op.shadow;
-          if (typeof op.spacingUnit === 'number') nextDs.spacingUnit = op.spacingUnit;
+          if (typeof op.spacingUnit === 'number' && Number.isFinite(op.spacingUnit) && op.spacingUnit > 0) {
+            nextDs.spacingUnit = Math.max(2, Math.min(24, Math.round(op.spacingUnit)));
+          }
           if (op.fontFamily) nextDs.fontFamily = op.fontFamily;
           working.designSystem = nextDs;
 
@@ -1605,33 +1626,57 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
                 ...el,
                 frame: {
                   ...el.frame,
-                  width: typeof op.width === 'number' && op.width > 0 ? Math.max(40, Math.min(1080, Math.round(op.width))) : el.frame.width,
-                  height: typeof op.height === 'number' && op.height > 0 ? Math.max(32, Math.min(900, Math.round(op.height))) : el.frame.height,
-                  x: typeof op.x === 'number' && op.x > 0 ? Math.max(0, Math.min(1040, Math.round(op.x))) : el.frame.x,
-                  y: typeof op.y === 'number' && op.y > 0 ? Math.max(0, Math.round(op.y)) : el.frame.y,
+                  width:
+                    typeof op.width === 'number' && Number.isFinite(op.width) && op.width > 0
+                      ? Math.max(40, Math.min(1080, Math.round(op.width)))
+                      : el.frame.width,
+                  height:
+                    typeof op.height === 'number' && Number.isFinite(op.height) && op.height > 0
+                      ? Math.max(32, Math.min(900, Math.round(op.height)))
+                      : el.frame.height,
+                  x:
+                    typeof op.x === 'number' && Number.isFinite(op.x) && op.x >= 0
+                      ? Math.max(0, Math.min(1040, Math.round(op.x)))
+                      : el.frame.x,
+                  y:
+                    typeof op.y === 'number' && Number.isFinite(op.y) && op.y >= 0
+                      ? Math.max(0, Math.round(op.y))
+                      : el.frame.y,
                 },
                 layout: {
                   ...el.layout,
-                  padding: typeof op.padding === 'number' && op.padding >= 0 ? Math.max(0, Math.min(64, Math.round(op.padding))) : el.layout.padding,
-                  gap: typeof op.gap === 'number' && op.gap >= 0 ? Math.max(0, Math.min(64, Math.round(op.gap))) : el.layout.gap,
-                  gridCols: typeof op.gridCols === 'number' && op.gridCols > 0 ? Math.max(1, Math.min(6, Math.round(op.gridCols))) : el.layout.gridCols,
+                  padding:
+                    typeof op.padding === 'number' && Number.isFinite(op.padding) && op.padding >= 0
+                      ? Math.max(0, Math.min(64, Math.round(op.padding)))
+                      : el.layout.padding,
+                  gap:
+                    typeof op.gap === 'number' && Number.isFinite(op.gap) && op.gap >= 0
+                      ? Math.max(0, Math.min(64, Math.round(op.gap)))
+                      : el.layout.gap,
+                  gridCols:
+                    typeof op.gridCols === 'number' && Number.isFinite(op.gridCols) && op.gridCols > 0
+                      ? Math.max(1, Math.min(6, Math.round(op.gridCols)))
+                      : el.layout.gridCols,
                   flexDirection: op.flexDirection || el.layout.flexDirection,
                 },
                 appearance: {
                   ...el.appearance,
                   borderRadius:
-                    typeof op.borderRadius === 'number' && op.borderRadius >= 0
+                    typeof op.borderRadius === 'number' && Number.isFinite(op.borderRadius) && op.borderRadius >= 0
                       ? Math.max(0, Math.min(36, Math.round(op.borderRadius)))
                       : el.appearance.borderRadius,
                   background: op.background || el.appearance.background,
                   textColor: op.textColor || el.appearance.textColor,
                   borderColor: op.borderColor || el.appearance.borderColor,
                   borderWidth:
-                    typeof op.borderWidth === 'number' && op.borderWidth >= 0
+                    typeof op.borderWidth === 'number' && Number.isFinite(op.borderWidth) && op.borderWidth >= 0
                       ? Math.max(0, Math.min(8, Math.round(op.borderWidth)))
                       : el.appearance.borderWidth,
                   shadow: op.shadow || el.appearance.shadow,
-                  fontSize: typeof op.fontSize === 'number' && op.fontSize > 0 ? Math.max(10, Math.min(48, Math.round(op.fontSize))) : el.appearance.fontSize,
+                  fontSize:
+                    typeof op.fontSize === 'number' && Number.isFinite(op.fontSize) && op.fontSize > 0
+                      ? Math.max(10, Math.min(48, Math.round(op.fontSize)))
+                      : el.appearance.fontSize,
                 },
                 content: {
                   ...el.content,

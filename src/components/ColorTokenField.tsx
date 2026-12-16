@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bookmark, Check } from 'lucide-react';
 import { DesignColorTokenKey, DesignSystemConfig } from '../types/studio';
 import { resolveDesignColorToken } from '../utils/layoutRules';
@@ -118,6 +118,10 @@ export const ColorTokenField: React.FC<ColorTokenFieldProps> = ({
   const [format, setFormat] = useState<'HEX' | 'RGB' | 'HSL'>('HEX');
   const safeHex = /^#[0-9a-fA-F]{6}$/.test(value) ? value.toUpperCase() : '#FFFFFF';
   const [hexDraft, setHexDraft] = useState(safeHex);
+
+  useEffect(() => {
+    setHexDraft(safeHex);
+  }, [safeHex]);
 
   const rgb = hexToRgb(safeHex) || { r: 255, g: 255, b: 255 };
   const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);

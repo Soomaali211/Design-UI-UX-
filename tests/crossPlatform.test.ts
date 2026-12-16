@@ -17,10 +17,13 @@ import { validateProjectDesign } from '../src/utils/designValidator';
 import { createDefaultProject, createStarterProject } from '../src/utils/defaults';
 import {
   generateAppJs,
+  generateProductionHtml,
+  generateProductionReact,
   generateProductionReactJsx,
   generateRunnableCodeProjectFiles,
   generateStylesheetCss,
 } from '../src/utils/codeGenerator';
+import { HistoryState, studioReducer } from '../src/utils/studioReducer';
 
 const ROOT = process.cwd();
 
@@ -214,4 +217,130 @@ test('Starter templates (business_ops & custom) and multi-target design-to-code 
   const serverReactRes = await bundleCodeProject(reactBundleFiles, '/', {});
   assert.equal(serverReactRes.ok, true);
   assert.match(serverReactRes.html, /<script type="module">/);
+});
+
+test('Regression: release URL allowlist rejects raw.githubusercontent.com and accepts release-assets host', () => {
+  assert.equal(
+    isTrustedGitHubReleaseUrl('https://raw.githubusercontent.com/Soomaali211/Design-UI-UX-/main/app.apk'),
+    false
+  );
+  assert.equal(
+    isTrustedGitHubReleaseUrl(
+      'https://release-assets.githubusercontent.com/github-production-release-asset/999'
+    ),
+    true
+  );
+});
+
+test('Regression: HTML and React code generation sanitize unsafe URLs, apostrophes, closing tags, and braces', () => {
+  const proj = createDefaultProject();
+  proj.metadata.name = 'Demo</style></script>{bad}';
+  const target = proj.pages[0].elements[0];
+  target.advanced.interactionAction = 'external_url';
+  target.advanced.externalUrl = 'javascript:alert(1)';
+  proj.pages[0].elements.push({
+    ...structuredClone(target),
+    id: 'el_pricing_reg',
+    type: 'pricing',
+    name: 'Pricing',
+    advanced: { ...target.advanced, interactionAction: 'none', externalUrl: '' },
+    content: {
+      ...target.content,
+      title: 'Plans',
+      items: ["Pro's Plan|$19/mo|Unlimited"],
+    },
+  });
+
+  const html = generateProductionHtml(proj);
+  assert.equal(html.includes('javascript:alert(1)'), false);
+  assert.equal(html.includes('Demo</style>'), false);
+  assert.equal(html.includes("onclick=\"showToast('"), false);
+  assert.ok(html.includes('Pro&#39;s Plan'));
+
+  const reactCode = generateProductionReact(proj);
+  assert.equal(reactCode.includes('javascript:alert(1)'), false);
+  assert.ok(reactCode.includes(JSON.stringify(proj.metadata.name)));
+});
+
+test('Regression: server and client bundlers preserve $& tokens, escape closing script tags, and ignore prototype keys', async () => {
+  const files: Record<string, CodeFileEntry> = {
+    'index.html': {
+      path: 'index.html',
+      content:
+        '<!doctype html><html><head><link rel="stylesheet" href="toString"><link rel="stylesheet" href="app.css"></head><body><p>$&</p><script src="app.js"></script></body></html>',
+      size: 170,
+      language: 'html',
+    },
+    'app.css': {
+      path: 'app.css',
+      content: '.tag::after { content: "$&"; }',
+      size: 30,
+      language: 'css',
+    },
+    'app.js': {
+      path: 'app.js',
+      content: 'window.__tok = "$&";',
+      size: 20,
+      language: 'javascript',
+    },
+  };
+  const hostileRoute = '/</script><script>window.__xss=1</script>';
+
+  const serverOut = await bundleCodeProject(files, hostileRoute, {});
+  assert.equal(serverOut.ok, true);
+  assert.equal(serverOut.html.includes('function toString()'), false);
+  assert.equal(serverOut.html.includes('</script><script>window.__xss=1</script>'), false);
+  assert.ok(serverOut.html.includes('"$&"'));
+
+  const analysis = analyzeCodeProject(files);
+  const clientOut = runClientBrowserBundler(files, analysis, hostileRoute, 'web');
+  assert.equal(clientOut.ok, true);
+  assert.equal(clientOut.html.includes('function toString()'), false);
+  assert.equal(clientOut.html.includes('</script><script>window.__xss=1</script>'), false);
+  assert.ok(clientOut.html.includes('<p>$&</p>'));
+  assert.ok(clientOut.html.includes('"$&"'));
+});
+
+test('Regression: studioReducer allows x/y=0 in AI updates and detaches instances when deleting reusable component', () => {
+  const proj = createDefaultProject();
+  const el = proj.pages[0].elements[0];
+  el.locked = false;
+  el.frame.x = 120;
+  el.frame.y = 80;
+  el.sourceComponentId = 'comp_reg_1';
+  el.overriddenProps = ['content.title'];
+  const initialCompCount = proj.reusableComponents.length;
+  proj.reusableComponents.push({
+    id: 'comp_reg_1',
+    name: 'Master Card',
+    category: 'Custom',
+    createdAt: new Date().toISOString(),
+    template: structuredClone(el),
+  });
+
+  const initial: HistoryState = {
+    past: [],
+    present: proj,
+    future: [],
+    selectedIds: [el.id],
+    clipboard: [],
+  };
+
+  const moved = studioReducer(initial, {
+    type: 'APPLY_AI_OPERATIONS',
+    operations: [{ type: 'update_element', targetId: el.id, x: 0, y: 0 }],
+  });
+  const movedEl = moved.present.pages[0].elements.find((item) => item.id === el.id)!;
+  assert.equal(movedEl.frame.x, 0);
+  assert.equal(movedEl.frame.y, 0);
+
+  const detached = studioReducer(moved, {
+    type: 'DELETE_REUSABLE_COMPONENT',
+    componentId: 'comp_reg_1',
+  });
+  assert.equal(detached.present.reusableComponents.length, initialCompCount);
+  assert.equal(detached.present.reusableComponents.some((c) => c.id === 'comp_reg_1'), false);
+  const detachedEl = detached.present.pages[0].elements.find((item) => item.id === el.id)!;
+  assert.equal(detachedEl.sourceComponentId, undefined);
+  assert.equal(detachedEl.overriddenProps, undefined);
 });

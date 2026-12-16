@@ -21,6 +21,7 @@ import {
   PanelLeft,
   PanelRight,
   Play,
+  RectangleHorizontal,
   Redo2,
   RotateCcw,
   Ruler,
@@ -49,7 +50,7 @@ export const CANVAS_TOOLS: { id: CanvasToolId; label: string; short: string; ico
   { id: 'container', label: 'Container', short: 'Box', icon: Box },
   { id: 'shapes', label: 'Shape / Card (R)', short: 'Card', icon: Square },
   { id: 'text', label: 'Text (T)', short: 'Text', icon: Type },
-  { id: 'button', label: 'Button (B)', short: 'Button', icon: MousePointer2 },
+  { id: 'button', label: 'Button (B)', short: 'Button', icon: RectangleHorizontal },
   { id: 'image', label: 'Image (I)', short: 'Image', icon: ImageIcon },
   { id: 'components', label: 'Components (C)', short: 'Assets', icon: Component },
   { id: 'comment', label: 'Comment (N)', short: 'Note', icon: MessageSquare },
@@ -105,10 +106,15 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
   onOpenSettings,
 }) => {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ top: number; left: number; right: number }>({ top: 52, left: 8, right: 8 });
   const projectBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!projectMenuOpen) setConfirmDeleteId(null);
+  }, [projectMenuOpen]);
 
   const isCompact = layoutMode === 'compact';
   const isWide = layoutMode === 'wide';
@@ -556,18 +562,42 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                         </div>
                       </button>
                       {savedProjects.length > 1 && !isActive && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteSavedProject(sp.id);
-                          }}
-                          title="Delete project"
-                          aria-label={`Delete ${sp.name}`}
-                          className="h-8 w-8 rounded-md hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        confirmDeleteId === sp.id ? (
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onDeleteSavedProject(sp.id);
+                              }}
+                              aria-label={`Confirm delete ${sp.name}`}
+                              className="h-7 px-2 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              aria-label={`Cancel delete ${sp.name}`}
+                              className="h-7 px-1.5 rounded-md bg-[#292D36] hover:bg-[#343A46] text-slate-300 text-[10px] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(sp.id);
+                            }}
+                            title="Delete project"
+                            aria-label={`Delete ${sp.name}`}
+                            className="h-8 w-8 rounded-md hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
                       )}
                     </div>
                   );
@@ -671,6 +701,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                   onClick={() => {
                     onUpdateWorkspace({
                       previewMode: workspace.previewMode === 'responsive' ? 'canvas' : 'responsive',
+                      bottomFullscreen: 'none',
                     });
                     setMoreMenuOpen(false);
                   }}

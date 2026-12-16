@@ -14,8 +14,12 @@ export interface ClientBundleOutput {
   resolvedPackages: string[];
 }
 
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
 function buildInlineBridgeScript(activeRoute: string): string {
-  const safeRoute = JSON.stringify(activeRoute || '/');
+  const safeRoute = JSON.stringify(activeRoute || '/').replace(/</g, '\\u003c');
   return `<script>
 (function(){
   var TARGET = window.parent;
@@ -136,8 +140,8 @@ export function runClientBrowserBundler(
     Object.keys(files).some((p) => p.endsWith('.tsx') || p.endsWith('.ts') || p.endsWith('.vue') || p.endsWith('.jsx'));
 
   const htmlEntry =
-    files['index.html'] ||
-    Object.values(files).find((f) => f.path.toLowerCase().endsWith('.html')) ||
+    (hasOwn(files, 'index.html') ? files['index.html'] : null) ||
+    Object.values(files).find((f) => f && f.path.toLowerCase().endsWith('.html')) ||
     null;
 
   if (requiresExternalCompiler && !htmlEntry) {
@@ -224,7 +228,7 @@ export function runClientBrowserBundler(
     (full, href: string) => {
       if (href.startsWith('http://') || href.startsWith('https://')) return full;
       const resolved = resolveRelativeFilePath(htmlEntry.path, href);
-      if (!resolved || !files[resolved]) {
+      if (!resolved || !hasOwn(files, resolved) || !files[resolved]) {
         diagnostics.push({
           severity: 'warning',
           category: 'asset',
@@ -235,7 +239,8 @@ export function runClientBrowserBundler(
       }
       const css = files[resolved].content;
       collectedCss.push(css);
-      return `<style data-studio-file="${resolved}">\n${css.replace(/<\/style>/gi, '<\\/style>')}\n</style>`;
+      const safeAttr = resolved.replace(/"/g, '&quot;');
+      return `<style data-studio-file="${safeAttr}">\n${css.replace(/<\/style/gi, '<\\/style')}\n</style>`;
     }
   );
 
@@ -250,7 +255,7 @@ export function runClientBrowserBundler(
       return full;
     }
     const resolved = resolveRelativeFilePath(htmlEntry.path, ref);
-    if (resolved && files[resolved]) {
+    if (resolved && hasOwn(files, resolved) && files[resolved]) {
       const entry = files[resolved];
       if (entry.isBinary) return `${attr}="${entry.content}"`;
       if (resolved.endsWith('.svg')) {
@@ -265,7 +270,7 @@ export function runClientBrowserBundler(
     (full, pre: string, srcRef: string, post: string) => {
       if (srcRef.startsWith('http://') || srcRef.startsWith('https://')) return full;
       const resolved = resolveRelativeFilePath(htmlEntry.path, srcRef);
-      if (!resolved || !files[resolved]) {
+      if (!resolved || !hasOwn(files, resolved) || !files[resolved]) {
         diagnostics.push({
           severity: 'warning',
           category: 'asset',
@@ -277,12 +282,13 @@ export function runClientBrowserBundler(
       const js = files[resolved].content;
       collectedJs.push(js);
       const isMod = `${pre} ${post}`.includes('module');
-      return `<script${isMod ? ' type="module"' : ''} data-studio-file="${resolved}">\n${js.replace(/<\/script>/gi, '<\\/script>')}\n</script>`;
+      const safeAttr = resolved.replace(/"/g, '&quot;');
+      return `<script${isMod ? ' type="module"' : ''} data-studio-file="${safeAttr}">\n${js.replace(/<\/script/gi, '<\\/script')}\n</script>`;
     }
   );
 
   const bridge = buildInlineBridgeScript(activeRoute);
-  const finalHtml = html.includes('</body>') ? html.replace('</body>', `${bridge}</body>`) : `${html}${bridge}`;
+  const finalHtml = html.includes('</body>') ? html.replace('</body>', () => `${bridge}</body>`) : `${html}${bridge}`;
   const elapsed = Math.round(performance.now() - start);
   logs.push(`Executed browser-compatible entry ${htmlEntry.path} locally (${elapsed}ms).`);
 

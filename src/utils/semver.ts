@@ -55,7 +55,7 @@ export function isTrustedGitHubReleaseUrl(rawUrl: string): boolean {
       host === 'api.github.com' ||
       host === 'objects.githubusercontent.com' ||
       host === 'release-assets.githubusercontent.com' ||
-      host.endsWith('.githubusercontent.com')
+      host === 'uploads.github.com'
     );
   } catch {
     return false;

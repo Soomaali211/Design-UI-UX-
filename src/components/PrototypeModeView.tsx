@@ -55,6 +55,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
         setHistoryTrail([]);
       }
       setModalElement(null);
+      setToggledHiddenIds(new Set());
       return;
     }
 
@@ -107,6 +108,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
     setHistoryTrail(trimmed);
     setCurrentPageId(prevId);
     setModalElement(null);
+    setToggledHiddenIds(new Set());
   };
 
   const showToast = (msg: string) => {
@@ -211,7 +213,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
           )}
           <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 shrink-0">
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span className="hidden xs:inline">Prototype</span>
+            <span className="hidden sm:inline">Prototype</span>
           </span>
           <div className="hidden md:flex items-center gap-1 text-xs text-slate-400 truncate">
             {historyTrail.map((pid, idx) => {
@@ -331,6 +333,9 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
       {/* Prototype Modal Dialog */}
       {modalElement && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={modalElement.content.title || 'Dialog'}
           onClick={() => setModalElement(null)}
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
         >

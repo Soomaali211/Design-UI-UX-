@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AlertCircle, CheckCircle2, HelpCircle, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { AiOperation, ProjectState, SitemapPage } from '../types/studio';
 import { HelpHint } from './HelpHint';
+
+const NATIVE_OFFLINE_MSG =
+  'Adeegga AI tooska ah wuxuu u baahan yahay server ku xiran. Android offline ah, kaliya amarada hoose ee Local Commands ayaa shaqeeya.';
+
+const nextLogId = () => `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
 interface AiDesignAssistantDrawerProps {
   open: boolean;
@@ -53,9 +59,16 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
 
   useEffect(() => {
     if (!open) return;
+    if (Capacitor.isNativePlatform()) {
+      setStatus({ checked: true, connected: false, message: 'native' });
+      return;
+    }
     let cancelled = false;
     fetch('/api/ai/status')
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error('status');
+        return res.json();
+      })
       .then((data) => {
         if (!cancelled) {
           setStatus({
@@ -86,6 +99,19 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
   const submitInstruction = async (text: string) => {
     const clean = text.trim();
     if (!clean || loading) return;
+
+    if (Capacitor.isNativePlatform()) {
+      setLogs((prev) => [
+        {
+          id: nextLogId(),
+          instruction: clean,
+          status: 'error',
+          message: NATIVE_OFFLINE_MSG,
+        },
+        ...prev,
+      ]);
+      return;
+    }
 
     setLoading(true);
     try {
@@ -130,27 +156,38 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
         body: JSON.stringify({ instruction: clean, context, history }),
       });
 
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const errorText = typeof data.error === 'string' && data.error ? data.error : '';
+      const summaryText = typeof data.summary === 'string' && data.summary ? data.summary : '';
+      const clarificationText =
+        typeof data.clarificationQuestion === 'string' && data.clarificationQuestion
+          ? data.clarificationQuestion
+          : '';
+      const modifiedTargetName =
+        typeof data.modifiedTargetName === 'string' && data.modifiedTargetName
+          ? data.modifiedTargetName
+          : undefined;
+
       if (!res.ok) {
         setLogs((prev) => [
           {
-            id: String(Date.now()),
+            id: nextLogId(),
             instruction: clean,
             status: 'error',
-            message: data.error || 'Adeegga AI wuxuu soo celiyay cilad.',
+            message: errorText || 'Adeegga AI wuxuu soo celiyay cilad.',
           },
           ...prev,
         ]);
         return;
       }
 
-      if (data.needsClarification) {
+      if (Boolean(data.needsClarification)) {
         setLogs((prev) => [
           {
-            id: String(Date.now()),
+            id: nextLogId(),
             instruction: clean,
             status: 'clarification',
-            message: data.clarificationQuestion || data.summary || 'Fadlan faahfaahi isbeddelka aad rabto.',
+            message: clarificationText || summaryText || 'Fadlan faahfaahi isbeddelka aad rabto.',
           },
           ...prev,
         ]);
@@ -162,11 +199,11 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
       if (ops.length === 0) {
         setLogs((prev) => [
           {
-            id: String(Date.now()),
+            id: nextLogId(),
             instruction: clean,
             status: 'clarification',
             message:
-              data.summary ||
+              summaryText ||
               'Lama helin wax isbeddel ah oo amarkan lagu sameeyo. Fadlan dooro qaybta ama si cad u sheeg waxa la beddelayo.',
           },
           ...prev,
@@ -178,11 +215,11 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
 
       setLogs((prev) => [
         {
-          id: String(Date.now()),
+          id: nextLogId(),
           instruction: clean,
           status: 'applied',
-          modifiedTargetName: data.modifiedTargetName || undefined,
-          message: data.summary || `Waa la fuliyay ${ops.length} isbeddel.`,
+          modifiedTargetName,
+          message: summaryText || `Waa la fuliyay ${ops.length} isbeddel.`,
           opCount: ops.length,
         },
         ...prev,
@@ -191,10 +228,10 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
     } catch {
       setLogs((prev) => [
         {
-          id: String(Date.now()),
+          id: nextLogId(),
           instruction: clean,
           status: 'error',
-          message: 'Cilad shabakadeed ayaa ka dhacday la xiriiridda /api/ai/design.',
+          message: 'Cilad shabakadeed ayaa ka dhacday la xiriiridda adeegga AI.',
         },
         ...prev,
       ]);
@@ -207,7 +244,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
     onApplyOperations(ops);
     setLogs((prev) => [
       {
-        id: String(Date.now()),
+        id: nextLogId(),
         instruction: `[Local Command] ${label}`,
         status: 'applied',
         modifiedTargetName: activePage.name,
@@ -219,7 +256,12 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 w-full max-w-md bg-white border-l border-slate-200 shadow-2xl z-50 flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="AI Design Assistant"
+      className="fixed inset-y-0 right-0 w-full max-w-md bg-white border-l border-slate-200 shadow-2xl z-50 flex flex-col"
+    >
       <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-indigo-600" />
@@ -255,7 +297,9 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
             <div>
               <div className="font-semibold">AI Service Boundary (Disconnected)</div>
               <div className="mt-0.5 leading-relaxed text-amber-800">
-                Adeegga AI lama xirin. Ku dar <code className="font-mono">GEMINI_API_KEY</code> qaybta Settings &gt; Secrets. Kuma jirto AI been abuur ah — kaliya amarada hoose ee Local Commands ayaa shaqaynaya ilaa AI la xiro.
+                {Capacitor.isNativePlatform() || status.message === 'native'
+                  ? NATIVE_OFFLINE_MSG
+                  : 'Adeegga AI lama xirin. Kaliya amarada hoose ee Local Commands ayaa shaqaynaya ilaa adeegga AI ee server-ka la xiro.'}
               </div>
             </div>
           </div>

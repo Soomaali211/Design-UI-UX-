@@ -70,6 +70,7 @@ export default function App() {
   const [saveError, setSaveError] = useState(false);
   const [migrationPendingCount, setMigrationPendingCount] = useState(0);
   const hydratedRef = useRef(false);
+  const saveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backContextRef = useRef({
     handoffOpen,
     settingsOpen,
@@ -81,6 +82,13 @@ export default function App() {
     leftOpen: workspace.leftOpen,
     screen,
   });
+
+  useEffect(
+    () => () => {
+      if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
+    },
+    []
+  );
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
@@ -298,13 +306,20 @@ export default function App() {
   };
 
   const handleManualSave = async () => {
+    if (saveFlashTimerRef.current) {
+      clearTimeout(saveFlashTimerRef.current);
+      saveFlashTimerRef.current = null;
+    }
     setSaveFlash(false);
     try {
       await saveProjectPersistent(project);
       await refreshSavedProjects();
       setSaveError(false);
       setSaveFlash(true);
-      setTimeout(() => setSaveFlash(false), 1600);
+      saveFlashTimerRef.current = setTimeout(() => {
+        setSaveFlash(false);
+        saveFlashTimerRef.current = null;
+      }, 1600);
     } catch {
       // Never report success when every available storage backend failed.
       setSaveFlash(false);
@@ -437,7 +452,12 @@ export default function App() {
 
         {/* Validate & Code Handoff Overlay Modal */}
         {handoffOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Validate and Development Handoff"
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex flex-col"
+          >
             <div className="min-h-[48px] px-4 bg-[#181A1F] text-white border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
               <span className="font-display font-bold text-sm truncate">
                 Validate &amp; Development Handoff · {project.metadata.name}

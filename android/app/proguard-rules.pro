@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep custom Capacitor APK updater plugin and its JS-exposed methods under R8/ProGuard
+-keep class com.formastudio.app.AppUpdaterPlugin { *; }
+-keepclassmembers class com.formastudio.app.AppUpdaterPlugin {
+    @com.getcapacitor.PluginMethod <methods>;
+}

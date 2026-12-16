@@ -39,6 +39,19 @@ interface RendererProps {
   searchQuery?: string;
 }
 
+function isSafeImageUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^data:image\//i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function resolveShadow(level: ShadowLevel, isDark: boolean, visualStyles: DesignSystemConfig['visualStyles']): string {
   if (visualStyles.includes('flat')) return 'none';
   if (visualStyles.includes('neumorphism')) {
@@ -419,10 +432,12 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
           fontWeight: 700,
         }}
       >
-        {element.content.imageUrl ? (
+        {isSafeImageUrl(element.content.imageUrl) && failedImageUrl !== element.content.imageUrl ? (
           <img
             src={element.content.imageUrl}
             alt={element.content.title || 'Avatar'}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedImageUrl(element.content.imageUrl || null)}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -746,12 +761,13 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   if (element.type === 'select_input') {
     const opts = element.content.items || ['Option A', 'Option B', 'Option C'];
+    const activeDropdown = opts.includes(selectedDropdown) ? selectedDropdown : opts[0] || '';
     return (
       <div style={{ ...containerStyle, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
         {element.content.title && <label className="text-[11px] font-medium opacity-80">{element.content.title}</label>}
         <select
           disabled={mode !== 'prototype'}
-          value={selectedDropdown}
+          value={activeDropdown}
           onChange={(e) => setSelectedDropdown(e.target.value)}
           className="w-full px-3 py-1.5 text-xs border focus:outline-none"
           style={{
@@ -939,11 +955,12 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   if (element.type === 'pagination') {
     const pagesCount = Math.max(3, Math.min(6, element.content.items?.length || 4));
+    const safePageNum = Math.min(activePageNum, pagesCount);
     return (
       <div style={{ ...containerStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
         <button
           type="button"
-          onClick={() => mode === 'prototype' && setActivePageNum((n) => Math.max(1, n - 1))}
+          onClick={() => mode === 'prototype' && setActivePageNum(Math.max(1, safePageNum - 1))}
           className="w-7 h-7 flex items-center justify-center rounded border text-xs cursor-pointer"
           style={{ borderColor: element.appearance.borderColor }}
         >
@@ -956,9 +973,9 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             onClick={() => mode === 'prototype' && setActivePageNum(num)}
             className="w-7 h-7 flex items-center justify-center rounded border text-xs font-semibold tabular-nums cursor-pointer"
             style={{
-              borderColor: activePageNum === num ? designSystem.primaryColor : element.appearance.borderColor,
-              background: activePageNum === num ? designSystem.primaryColor : 'transparent',
-              color: activePageNum === num ? '#FFFFFF' : element.appearance.textColor,
+              borderColor: safePageNum === num ? designSystem.primaryColor : element.appearance.borderColor,
+              background: safePageNum === num ? designSystem.primaryColor : 'transparent',
+              color: safePageNum === num ? '#FFFFFF' : element.appearance.textColor,
             }}
           >
             {num}
@@ -995,6 +1012,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   if (element.type === 'tabs') {
     const tabItems = element.content.items || ['Overview', 'Metrics', 'Activity'];
+    const safeTabIdx = Math.min(activeTabIdx, Math.max(0, tabItems.length - 1));
     return (
       <div style={containerStyle}>
         <div className="flex items-center gap-1.5 border-b pb-2 mb-2.5 overflow-x-auto no-scrollbar" style={{ borderColor: element.appearance.borderColor }}>
@@ -1006,8 +1024,8 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
               className="px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
               style={{
                 borderRadius: Math.max(4, designSystem.radius * 0.6),
-                background: activeTabIdx === idx ? designSystem.primaryColor : 'transparent',
-                color: activeTabIdx === idx ? '#FFFFFF' : element.appearance.textColor,
+                background: safeTabIdx === idx ? designSystem.primaryColor : 'transparent',
+                color: safeTabIdx === idx ? '#FFFFFF' : element.appearance.textColor,
               }}
             >
               {tab}
@@ -1015,7 +1033,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
           ))}
         </div>
         <p className="text-xs opacity-80">
-          Active Panel: <strong>{tabItems[activeTabIdx]}</strong> — {element.content.body || 'Synchronized tab content.'}
+          Active Panel: <strong>{tabItems[safeTabIdx] || ''}</strong> — {element.content.body || 'Synchronized tab content.'}
         </p>
       </div>
     );
@@ -1023,6 +1041,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   if (element.type === 'dropdown') {
     const opts = element.content.items || ['Production Edge', 'Staging Preview'];
+    const activeDropdown = opts.includes(selectedDropdown) ? selectedDropdown : opts[0] || '';
     return (
       <div style={{ ...containerStyle, overflow: 'visible', position: 'relative' }}>
         <div className="text-[11px] font-medium opacity-75 mb-1">{element.content.title}</div>
@@ -1036,7 +1055,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             background: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC',
           }}
         >
-          <span className="truncate">{selectedDropdown}</span>
+          <span className="truncate">{activeDropdown}</span>
           <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
         </button>
         {mode === 'prototype' && dropdownOpen && (
@@ -1177,7 +1196,8 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   // IMAGE
   if (element.type === 'image') {
-    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && failedImageUrl !== element.content.imageUrl;
+    const hasValidImage =
+      isSafeImageUrl(element.content.imageUrl) && failedImageUrl !== element.content.imageUrl;
     return (
       <div
         style={{

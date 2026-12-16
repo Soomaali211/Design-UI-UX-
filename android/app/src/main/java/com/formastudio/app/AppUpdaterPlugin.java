@@ -20,11 +20,21 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "ApkUpdater")
 public class AppUpdaterPlugin extends Plugin {
+
+    private static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
+    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "forma-apk-updater");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static boolean isTrustedGitHubHost(String host) {
         if (host == null) return false;
@@ -33,7 +43,7 @@ public class AppUpdaterPlugin extends Plugin {
             || lower.equals("api.github.com")
             || lower.equals("objects.githubusercontent.com")
             || lower.equals("release-assets.githubusercontent.com")
-            || lower.endsWith(".githubusercontent.com");
+            || lower.equals("uploads.github.com");
     }
 
     private static String bytesToHex(byte[] bytes) {
@@ -42,6 +52,24 @@ public class AppUpdaterPlugin extends Plugin {
             sb.append(String.format("%02x", b & 0xff));
         }
         return sb.toString();
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        int len = hex.length();
+        byte[] data = new byte[len / 2];
+        for (int i = 0; i < len; i += 2) {
+            int hi = Character.digit(hex.charAt(i), 16);
+            int lo = Character.digit(hex.charAt(i + 1), 16);
+            data[i / 2] = (byte) ((hi << 4) + lo);
+        }
+        return data;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long getLongVersionCode(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            ? info.getLongVersionCode()
+            : info.versionCode;
     }
 
     private String getPackageSigningSha256(PackageInfo pkgInfo) {
@@ -98,9 +126,7 @@ public class AppUpdaterPlugin extends Plugin {
     public void getInstalledInfo(PluginCall call) {
         try {
             PackageInfo info = getInstalledPackageInfo();
-            long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? info.getLongVersionCode()
-                : info.versionCode;
+            long code = getLongVersionCode(info);
             JSObject ret = new JSObject();
             ret.put("packageName", info.packageName);
             ret.put("versionName", info.versionName != null ? info.versionName : "1.0.0");
@@ -142,24 +168,28 @@ public class AppUpdaterPlugin extends Plugin {
     public void downloadAndVerifyApk(PluginCall call) {
         String rawUrl = call.getString("url");
         String expectedSha256 = call.getString("expectedSha256");
-        String rawName = call.getString("fileName", "forma-update.apk");
+        String rawName = call.getString("fileName");
+        final String finalRawName = rawName != null ? rawName : "forma-update.apk";
+        final String expectedHex = expectedSha256 != null ? expectedSha256.trim() : "";
 
-        if (rawUrl == null || expectedSha256 == null || expectedSha256.length() != 64) {
-            call.reject("Missing update URL or expected SHA-256 checksum.");
+        if (rawUrl == null || !expectedHex.matches("^[0-9a-fA-F]{64}$")) {
+            call.reject("Missing update URL or valid SHA-256 checksum.");
             return;
         }
 
-        getBridge().execute(() -> {
+        final String finalRawUrl = rawUrl.trim();
+        DOWNLOAD_EXECUTOR.execute(() -> {
             File targetFile = null;
+            HttpURLConnection conn = null;
             try {
-                URL currentUrl = new URL(rawUrl);
+                URL currentUrl = new URL(finalRawUrl);
                 if (!"https".equalsIgnoreCase(currentUrl.getProtocol()) || !isTrustedGitHubHost(currentUrl.getHost())) {
                     call.reject("Blocked download URL outside official HTTPS GitHub release hosts.");
                     return;
                 }
 
                 // Safely follow up to 4 HTTPS GitHub CDN redirects
-                HttpURLConnection conn = null;
+                int finalCode = -1;
                 for (int i = 0; i < 4; i++) {
                     conn = (HttpURLConnection) currentUrl.openConnection();
                     conn.setInstanceFollowRedirects(false);
@@ -169,27 +199,39 @@ public class AppUpdaterPlugin extends Plugin {
                     if (code >= 300 && code < 400) {
                         String loc = conn.getHeaderField("Location");
                         conn.disconnect();
+                        conn = null;
                         if (loc == null) {
                             call.reject("Redirect missing Location header.");
                             return;
                         }
                         URL nextUrl = new URL(currentUrl, loc);
                         if (!"https".equalsIgnoreCase(nextUrl.getProtocol()) || !isTrustedGitHubHost(nextUrl.getHost())) {
-                            call.reject("Blocked unsafe redirect host: " + nextUrl.getHost());
+                            call.reject("Blocked unsafe redirect host.");
                             return;
                         }
                         currentUrl = nextUrl;
                     } else {
+                        finalCode = code;
                         break;
                     }
                 }
 
-                if (conn == null || conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                if (conn == null) {
+                    call.reject("Too many redirects while downloading APK from GitHub Releases.");
+                    return;
+                }
+
+                if (finalCode != HttpURLConnection.HTTP_OK) {
                     call.reject("Failed to download APK from GitHub Releases.");
                     return;
                 }
 
-                String safeName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                String safeName = finalRawName
+                    .replaceAll("[^a-zA-Z0-9._-]", "_")
+                    .replaceAll("^\\.+|\\.+$", "");
+                if (safeName.isEmpty() || safeName.equalsIgnoreCase("apk")) {
+                    safeName = "forma-update.apk";
+                }
                 if (!safeName.toLowerCase(Locale.US).endsWith(".apk")) {
                     safeName += ".apk";
                 }
@@ -202,25 +244,31 @@ public class AppUpdaterPlugin extends Plugin {
                 }
 
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long totalRead = 0L;
                 try (InputStream in = new BufferedInputStream(conn.getInputStream());
                      FileOutputStream out = new FileOutputStream(targetFile)) {
                     byte[] buf = new byte[8192];
                     int read;
                     while ((read = in.read(buf)) != -1) {
+                        totalRead += read;
+                        if (totalRead > MAX_APK_BYTES) {
+                            call.reject("Downloaded APK exceeds the maximum allowed file size.");
+                            if (targetFile.exists()) targetFile.delete();
+                            return;
+                        }
                         digest.update(buf, 0, read);
                         out.write(buf, 0, read);
                     }
                     out.flush();
-                } finally {
-                    conn.disconnect();
                 }
 
-                String actualSha256 = bytesToHex(digest.digest());
-                if (!actualSha256.equalsIgnoreCase(expectedSha256.trim())) {
+                byte[] actualBytes = digest.digest();
+                if (!MessageDigest.isEqual(actualBytes, hexToBytes(expectedHex))) {
                     if (targetFile.exists()) targetFile.delete();
                     call.reject("SHA-256 checksum mismatch. Downloaded APK discarded to protect installation.");
                     return;
                 }
+                String actualSha256 = bytesToHex(actualBytes);
 
                 PackageInfo installed = getInstalledPackageInfo();
                 PackageInfo archive = getArchivePackageInfo(targetFile.getAbsolutePath());
@@ -233,11 +281,24 @@ public class AppUpdaterPlugin extends Plugin {
                 boolean pkgMatch = installed.packageName.equals(archive.packageName);
                 String installedSig = getPackageSigningSha256(installed);
                 String archiveSig = getPackageSigningSha256(archive);
-                boolean sigMatch = !installedSig.isEmpty() && installedSig.equalsIgnoreCase(archiveSig);
+                boolean sigMatch = !installedSig.isEmpty()
+                    && !archiveSig.isEmpty()
+                    && MessageDigest.isEqual(
+                        installedSig.toLowerCase(Locale.US).getBytes(StandardCharsets.US_ASCII),
+                        archiveSig.toLowerCase(Locale.US).getBytes(StandardCharsets.US_ASCII)
+                    );
 
                 if (!pkgMatch || !sigMatch) {
                     if (targetFile.exists()) targetFile.delete();
                     call.reject("APK package ID or signing certificate mismatch.");
+                    return;
+                }
+
+                long installedCode = getLongVersionCode(installed);
+                long archiveCode = getLongVersionCode(archive);
+                if (archiveCode <= installedCode) {
+                    if (targetFile.exists()) targetFile.delete();
+                    call.reject("Downloaded APK version is not newer than the installed version.");
                     return;
                 }
 
@@ -252,6 +313,10 @@ public class AppUpdaterPlugin extends Plugin {
                     targetFile.delete();
                 }
                 call.reject("APK verification failed: " + e.getMessage());
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
             }
         });
     }
@@ -267,7 +332,7 @@ public class AppUpdaterPlugin extends Plugin {
             File updatesDir = getSafeUpdatesDir();
             File apkFile = new File(localPath);
             String canonicalDir = updatesDir.getCanonicalPath() + File.separator;
-            if (!apkFile.getCanonicalPath().startsWith(canonicalDir) || !apkFile.exists()) {
+            if (!apkFile.getCanonicalPath().startsWith(canonicalDir) || !apkFile.exists() || !apkFile.isFile()) {
                 call.reject("APK update file does not exist inside verified updates folder.");
                 return;
             }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Monitor, Smartphone, Tablet } from 'lucide-react';
 import { BreakpointMode, CanvasElement, ProjectState, SitemapPage } from '../types/studio';
+import { getChildElements } from '../utils/layoutRules';
 import { StudioAction } from '../utils/studioReducer';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
@@ -27,13 +28,84 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
   const sortedElements = [...activePage.elements].sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x);
 
   const renderViewportColumn = (bp: BreakpointMode, widthPx: number, label: string) => {
-    const visibleElements = sortedElements.filter((el) => {
+    const isVisibleOnBp = (el: CanvasElement): boolean => {
       if (!el.visible) return false;
       if (bp === 'mobile' && el.advanced.hideOnMobile) return false;
       if (bp === 'tablet' && el.advanced.hideOnTablet) return false;
       if (bp === 'desktop' && el.advanced.hideOnDesktop) return false;
       return true;
-    });
+    };
+
+    const visibleElements = sortedElements.filter(isVisibleOnBp);
+    const rootVisible = sortedElements.filter((el) => !el.parentId && isVisibleOnBp(el));
+
+    const renderNode = (el: CanvasElement, isRoot: boolean): React.ReactNode => {
+      const isSel = selectedEl?.id === el.id;
+      const kids = getChildElements(activePage.elements, el.id).filter(isVisibleOnBp);
+      const hasChildren = kids.length > 0;
+      const isFlow = el.layout.positionMode === 'flow';
+
+      return (
+        <div
+          key={el.id}
+          role="button"
+          tabIndex={0}
+          aria-pressed={isSel}
+          aria-label={`Select ${el.name} in ${label} preview`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setSelectedElId(el.id);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              event.stopPropagation();
+              setSelectedElId(el.id);
+            }
+          }}
+          style={{
+            height: isRoot ? (hasChildren && !isFlow ? el.frame.height : undefined) : isFlow ? undefined : '100%',
+            minHeight: isRoot ? Math.min(240, el.frame.height) : isFlow ? el.frame.height : undefined,
+            width: '100%',
+          }}
+          className={`cursor-pointer transition-all rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            isSel ? 'ring-2 ring-blue-600' : 'hover:ring-1 hover:ring-blue-400'
+          }`}
+        >
+          <CanvasElementRenderer
+            element={el}
+            designSystem={project.designSystem}
+            pages={project.pages}
+            mode="design"
+            breakpoint={bp}
+            hasChildren={hasChildren}
+          >
+            {hasChildren &&
+              kids.map((child) =>
+                isFlow ? (
+                  <div key={child.id} style={{ minHeight: child.frame.height, width: '100%' }}>
+                    {renderNode(child, false)}
+                  </div>
+                ) : (
+                  <div
+                    key={child.id}
+                    style={{
+                      position: 'absolute',
+                      left: child.frame.x,
+                      top: child.frame.y,
+                      width: child.frame.width,
+                      height: child.frame.height,
+                      zIndex: child.zIndex,
+                    }}
+                  >
+                    {renderNode(child, false)}
+                  </div>
+                )
+              )}
+          </CanvasElementRenderer>
+        </div>
+      );
+    };
 
     const pagePad =
       bp === 'mobile'
@@ -105,42 +177,12 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
           }}
           className="rounded-2xl border border-slate-300 shadow-lg min-h-[600px] space-y-3 overflow-hidden"
         >
-          {visibleElements.length === 0 ? (
+          {rootVisible.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-xl">
               All elements are hidden or empty on {bp}.
             </div>
           ) : (
-            visibleElements.map((el) => {
-              const isSel = selectedEl?.id === el.id;
-              return (
-                <div
-                  key={el.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSel}
-                  aria-label={`Select ${el.name} in ${label} preview`}
-                  onClick={() => setSelectedElId(el.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSelectedElId(el.id);
-                    }
-                  }}
-                  style={{ minHeight: Math.min(240, el.frame.height) }}
-                  className={`cursor-pointer transition-all rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                    isSel ? 'ring-2 ring-blue-600' : 'hover:ring-1 hover:ring-blue-400'
-                  }`}
-                >
-                  <CanvasElementRenderer
-                    element={el}
-                    designSystem={project.designSystem}
-                    pages={project.pages}
-                    mode="design"
-                    breakpoint={bp}
-                  />
-                </div>
-              );
-            })
+            rootVisible.map((el) => renderNode(el, true))
           )}
         </div>
       </div>
@@ -186,6 +228,8 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 Desktop
                 <input
                   type="number"
+                  min={0}
+                  max={96}
                   value={activePage.responsiveSettings.desktop.padding}
                   onChange={(e) =>
                     dispatch({
@@ -194,7 +238,10 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                       patch: {
                         responsiveSettings: {
                           ...activePage.responsiveSettings,
-                          desktop: { ...activePage.responsiveSettings.desktop, padding: Number(e.target.value) },
+                          desktop: {
+                            ...activePage.responsiveSettings.desktop,
+                            padding: Math.max(0, Math.min(96, Number(e.target.value) || 0)),
+                          },
                         },
                       },
                     })
@@ -206,6 +253,8 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 Tablet
                 <input
                   type="number"
+                  min={0}
+                  max={96}
                   value={activePage.responsiveSettings.tablet.padding}
                   onChange={(e) =>
                     dispatch({
@@ -214,7 +263,10 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                       patch: {
                         responsiveSettings: {
                           ...activePage.responsiveSettings,
-                          tablet: { ...activePage.responsiveSettings.tablet, padding: Number(e.target.value) },
+                          tablet: {
+                            ...activePage.responsiveSettings.tablet,
+                            padding: Math.max(0, Math.min(96, Number(e.target.value) || 0)),
+                          },
                         },
                       },
                     })
@@ -226,6 +278,8 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 Mobile
                 <input
                   type="number"
+                  min={0}
+                  max={96}
                   value={activePage.responsiveSettings.mobile.padding}
                   onChange={(e) =>
                     dispatch({
@@ -234,7 +288,10 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                       patch: {
                         responsiveSettings: {
                           ...activePage.responsiveSettings,
-                          mobile: { ...activePage.responsiveSettings.mobile, padding: Number(e.target.value) },
+                          mobile: {
+                            ...activePage.responsiveSettings.mobile,
+                            padding: Math.max(0, Math.min(96, Number(e.target.value) || 0)),
+                          },
                         },
                       },
                     })
@@ -319,13 +376,15 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                     Padding px
                     <input
                       type="number"
+                      min={0}
+                      max={96}
                       value={selectedEl.responsiveOverrides.mobile?.padding ?? selectedEl.layout.padding}
                       onChange={(e) =>
                         dispatch({
                           type: 'UPDATE_RESPONSIVE_OVERRIDE',
                           id: selectedEl.id,
                           breakpoint: 'mobile',
-                          patch: { padding: Number(e.target.value) },
+                          patch: { padding: Math.max(0, Math.min(96, Number(e.target.value) || 0)) },
                         })
                       }
                       className="mt-1 w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono tabular-nums"
@@ -343,7 +402,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                           type: 'UPDATE_RESPONSIVE_OVERRIDE',
                           id: selectedEl.id,
                           breakpoint: 'mobile',
-                          patch: { gridCols: Math.max(1, Math.min(3, Number(e.target.value))) },
+                          patch: { gridCols: Math.max(1, Math.min(3, Number(e.target.value) || 1)) },
                         })
                       }
                       className="mt-1 w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono tabular-nums"
@@ -368,12 +427,12 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
 
       {/* Right Multi-Viewport Stage */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <div className="h-12 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-3 shrink-0">
+        <div className="min-h-[48px] bg-white border-b border-slate-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span className="text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5">
             <span>Live Breakpoint Inspection</span>
             <HelpHint helpId="workflow_responsive_testing" />
           </span>
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto no-scrollbar max-w-full">
             {(
               [
                 { id: 'simultaneous', label: 'All Viewports' },
@@ -386,7 +445,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setViewMode(opt.id)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                   viewMode === opt.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >

@@ -218,6 +218,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                         disabled={idx === 0}
                         onClick={() => onReorderPage(idx, idx - 1)}
                         title="Move earlier"
+                        aria-label={`Move ${pg.name} earlier`}
                         className="h-7 w-7 rounded hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 cursor-pointer"
                       >
                         <ArrowLeft className="w-3 h-3" />
@@ -227,6 +228,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                         disabled={idx === orderedPages.length - 1}
                         onClick={() => onReorderPage(idx, idx + 1)}
                         title="Move later"
+                        aria-label={`Move ${pg.name} later`}
                         className="h-7 w-7 rounded hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center text-slate-600 cursor-pointer"
                       >
                         <ArrowRight className="w-3 h-3" />
@@ -236,6 +238,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           type="button"
                           onClick={() => onSetHomePage(pg.id)}
                           title="Set as Home screen"
+                          aria-label={`Set ${pg.name} as Home screen`}
                           className="h-7 w-7 rounded hover:bg-blue-50 flex items-center justify-center text-slate-500 hover:text-blue-600 cursor-pointer"
                         >
                           <Home className="w-3 h-3" />
@@ -250,6 +253,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           setEditingPageName(pg.name);
                         }}
                         title="Rename"
+                        aria-label={`Rename ${pg.name}`}
                         className="h-7 w-7 rounded hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
@@ -258,6 +262,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                         type="button"
                         onClick={() => onDuplicatePage(pg.id)}
                         title="Duplicate"
+                        aria-label={`Duplicate ${pg.name}`}
                         className="h-7 w-7 rounded hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
                       >
                         <Copy className="w-3 h-3" />
@@ -267,6 +272,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           type="button"
                           onClick={() => onDeletePage(pg.id)}
                           title="Delete page"
+                          aria-label={`Delete ${pg.name}`}
                           className="h-7 w-7 rounded hover:bg-rose-50 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -337,6 +343,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                       disabled={idx === 0}
                       onClick={() => onReorderElements(activePage.id, idx, idx - 1)}
                       title="Send backward"
+                      aria-label={`Send ${el.name} backward`}
                       className="h-7 w-7 rounded hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center cursor-pointer"
                     >
                       <ArrowUp className="w-3 h-3" />
@@ -346,6 +353,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                       disabled={idx === zOrderedElements.length - 1}
                       onClick={() => onReorderElements(activePage.id, idx, idx + 1)}
                       title="Bring forward"
+                      aria-label={`Bring ${el.name} forward`}
                       className="h-7 w-7 rounded hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center cursor-pointer"
                     >
                       <ArrowDown className="w-3 h-3" />
@@ -437,6 +445,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           <div key={targetId} className="flex items-center gap-1.5 text-[11px]">
                             <span className="text-slate-500 shrink-0">→ {target.name}</span>
                             <input
+                              key={`${pg.id}-${targetId}-${edge?.label || ''}`}
                               type="text"
                               defaultValue={edge?.label || ''}
                               onClick={(e) => e.stopPropagation()}
@@ -451,6 +460,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                                 onTogglePageLink(pg.id, targetId);
                               }}
                               title="Remove link"
+                              aria-label={`Remove link to ${target.name}`}
                               className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
                             >
                               <X className="w-3 h-3" />
@@ -619,6 +629,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                 }
               }}
               title="Expand Fullscreen"
+              aria-label="Expand fullscreen"
               className="h-8 w-8 rounded-md hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />

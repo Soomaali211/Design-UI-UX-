@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -190,6 +190,29 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     () => new Set(['Basic', 'Layout', 'Content'])
   );
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const skipBlurCommitRef = useRef(false);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (workspace.leftSection === 'assets') setAssetsSub('media');
+    else if (workspace.leftSection === 'templates') setAssetsSub('templates');
+    else if (workspace.leftSection === 'components') setAssetsSub('components');
+  }, [workspace.leftSection]);
+
+  useEffect(() => {
+    if (!workspace.leftOpen) {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    }
+  }, [workspace.leftOpen]);
+
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    },
+    []
+  );
 
   const primaryTab = sectionToPrimaryTab(workspace.leftSection);
   const isSheet = presentation === 'sheet';
@@ -271,7 +294,8 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     const startX = e.clientX;
     const startW = workspace.leftWidth;
     const maxW = Math.min(380, Math.max(240, viewportWidth - 120));
-    bindCancelablePointerSession(
+    resizeCleanupRef.current?.();
+    resizeCleanupRef.current = bindCancelablePointerSession(
       window,
       (ev) => {
         const next = Math.max(228, Math.min(maxW, Math.round(startW + (ev.clientX - startX))));
@@ -368,14 +392,22 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && renameDraft.trim()) {
-                    onUpdateElement(el.id, (prev) => ({ ...prev, name: renameDraft.trim() }));
+                  if (e.key === 'Enter') {
+                    skipBlurCommitRef.current = true;
+                    if (renameDraft.trim()) {
+                      onUpdateElement(el.id, (prev) => ({ ...prev, name: renameDraft.trim() }));
+                    }
                     setRenamingId(null);
                   } else if (e.key === 'Escape') {
+                    skipBlurCommitRef.current = true;
                     setRenamingId(null);
                   }
                 }}
                 onBlur={() => {
+                  if (skipBlurCommitRef.current) {
+                    skipBlurCommitRef.current = false;
+                    return;
+                  }
                   if (renameDraft.trim()) {
                     onUpdateElement(el.id, (prev) => ({ ...prev, name: renameDraft.trim() }));
                   }
@@ -389,6 +421,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
               type="button"
               onClick={(e) => onSelectElements([el.id], multiSelectMode || e.shiftKey)}
               onDoubleClick={() => {
+                skipBlurCommitRef.current = false;
                 setRenamingId(el.id);
                 setRenameDraft(el.name);
               }}
@@ -438,6 +471,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  skipBlurCommitRef.current = false;
                   setRenamingId(el.id);
                   setRenameDraft(el.name);
                   setMenuLayerId(null);
@@ -556,7 +590,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
   };
 
   const handleMediaUpload = (file?: File | null) => {
-    if (!file) return;
+    if (!file || !file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) return;
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
