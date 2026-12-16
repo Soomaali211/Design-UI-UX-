@@ -54,7 +54,7 @@ export function loadInitialProject(): ProjectState {
   return def;
 }
 
-export function saveProjectToStorage(project: ProjectState): void {
+export function saveProjectToStorage(project: ProjectState): boolean {
   try {
     const stamped: ProjectState = {
       ...project,
@@ -76,8 +76,10 @@ export function saveProjectToStorage(project: ProjectState): void {
       approvalStatus: stamped.approval.status,
     };
     localStorage.setItem(PROJECTS_INDEX_KEY, JSON.stringify([summary, ...list]));
+    return true;
   } catch {
-    // Ignore storage quota issues
+    // Report failure so another durable storage backend can be used.
+    return false;
   }
 }
 
