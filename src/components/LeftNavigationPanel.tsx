@@ -243,7 +243,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             presentation === 'docked'
               ? 'relative h-full shadow-none z-30'
               : presentation === 'overlay'
-              ? 'absolute left-12 top-0 bottom-0 h-full shadow-2xl z-50'
+              ? 'absolute left-[138px] top-0 bottom-0 h-full shadow-2xl z-50'
               : 'fixed left-12 top-0 bottom-0 h-full shadow-2xl z-50'
           }`}
         >
