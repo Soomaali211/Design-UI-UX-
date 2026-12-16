@@ -535,6 +535,16 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
           onOpenHandoff={onOpenHandoff}
         />
 
+        {workspaceLayout.mode !== 'wide' && (workspace.leftOpen || workspace.rightOpen) && (
+          <button
+            type="button"
+            aria-label="Close side panels"
+            onClick={() => onUpdateWorkspace({ leftOpen: false, rightOpen: false })}
+            className="absolute inset-y-0 right-0 z-[35] bg-slate-950/20 backdrop-blur-[1px] cursor-pointer"
+            style={{ left: workspaceLayout.mode === 'medium' || viewportWidth >= 640 ? 138 : 48 }}
+          />
+        )}
+
         {/* 3. CENTER WORKSPACE + 5. BOTTOM WORKSPACE PANEL */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {workspace.previewMode === 'responsive' ? (
