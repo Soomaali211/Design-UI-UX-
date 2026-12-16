@@ -177,12 +177,21 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       const next = Math.max(256, Math.min(420, orig - (ev.clientX - startX)));
       onResizeWidth(next);
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
+    };
+    const onUp = () => cleanup();
+    const onCancel = () => {
+      onResizeWidth(orig);
+      cleanup();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
   };
 
   const orientation = metadata.orientation || 'landscape';
@@ -200,7 +209,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     <div
       onPointerDown={startResizeRight}
       title="Drag to resize Inspector"
-      className="hidden md:block absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-500/40 transition-colors z-10"
+      className="hidden md:block absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize touch-none hover:bg-blue-500/40 transition-colors z-10"
     />
   );
 
