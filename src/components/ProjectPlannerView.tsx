@@ -130,7 +130,7 @@ export const ProjectPlannerView: React.FC<ProjectPlannerViewProps> = ({
               ).map((st) => {
                 const active = metadata.strategy === st.id;
                 return (
-                  <button
+                  <button data-touch-target
                     key={st.id}
                     type="button"
                     onClick={() => onUpdate({ strategy: st.id })}
@@ -171,7 +171,7 @@ export const ProjectPlannerView: React.FC<ProjectPlannerViewProps> = ({
                   placeholder={cfg.placeholder}
                   className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => addItem(cfg.key, cfg.val, () => cfg.setVal(''))}
                   className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 flex items-center gap-1"
@@ -187,7 +187,7 @@ export const ProjectPlannerView: React.FC<ProjectPlannerViewProps> = ({
                     className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-700"
                   >
                     <span>{item}</span>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => removeItem(cfg.key, idx)}
                       className="text-slate-400 hover:text-red-600"
@@ -262,7 +262,7 @@ export const ProjectPlannerView: React.FC<ProjectPlannerViewProps> = ({
                 {planError}
               </div>
             )}
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => {
                 if (!metadata.name.trim()) {
@@ -293,7 +293,7 @@ export const ProjectPlannerView: React.FC<ProjectPlannerViewProps> = ({
               )}
             </button>
 
-            <button
+            <button data-touch-target
               type="button"
               onClick={onContinueToSitemap}
               className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
