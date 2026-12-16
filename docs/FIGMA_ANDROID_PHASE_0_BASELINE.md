@@ -52,7 +52,7 @@ Phase 0 is an audit and planning phase. No application source files, dependencie
 A dedicated work branch has been created from the exact baseline commit:
 `refactor/figma-android-phase-0`
 
-This document is the only planned Phase 0 repository addition.
+Phase 0 additions on this branch are limited to baseline documentation, a pure read-only project classifier, and unit tests. No application routing, persistence, or project data has been changed.
 
 ## UI-project migration policy
 
@@ -73,7 +73,7 @@ Projects identified as GIS-only or code-only are outside the target product scop
 5. quarantine or leave unsupported records untouched until the owner explicitly confirms the migration result;
 6. test migration on copied fixtures before running it against user data.
 
-The current optional fields `gis` and `codeProject` are not sufficient on their own to safely classify every legacy record. Classification must also inspect `metadata.applicationType` and validate the presence and integrity of UI pages.
+The current optional fields `gis` and `codeProject` are not sufficient on their own to safely classify every legacy record. Classification must also inspect `metadata.applicationType` and validate the presence and integrity of UI pages. A pure read-only classifier now exists at `src/utils/projectClassification.ts`, with focused tests at `tests/projectClassification.test.ts`. It distinguishes pure UI, GIS, code, mixed, and unclassified records. Mixed records containing UI data are flagged for manual migration review; they are not considered pure UI projects and are never modified by the classifier.
 
 ## Proposed repository change plan
 
@@ -117,4 +117,4 @@ Each phase must pass:
 
 Phase 0 is complete when the baseline commit, latest successful CI/release evidence, current architecture, data classification rules, protected Android identity/signing constraints, and non-destructive implementation branch are documented.
 
-No Phase 1 implementation should begin until the migration classifier and the target editor shell design are agreed and the existing UI project fixtures are backed up.
+The classifier foundation is implemented on the work branch but has not yet been executed in CI. No migration, filtering, deletion, or persistence change has been run. Before Phase 1 workspace implementation, obtain representative UI project fixtures and agree the desktop-style editor shell specification. Before any migration execution, export and verify a complete backup of the original store.
