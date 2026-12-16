@@ -34,6 +34,7 @@ import { StudioTopToolbar } from './StudioTopToolbar';
 import { WireframeDesignerView } from './WireframeDesignerView';
 import { resolveWorkspaceLayout } from '../utils/workspaceLayout';
 import { resolveMarqueeSelection, restoreMarqueeSelection } from '../utils/canvasSelection';
+import { clientPointToCanvas } from '../utils/canvasCoordinates';
 
 interface VisualCanvasEditorProps {
   project: ProjectState;
@@ -351,10 +352,12 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     if (selectionStartRef.current && artboardRef.current) {
       const start = selectionStartRef.current;
       const rect = artboardRef.current.getBoundingClientRect();
-      const x1 = (start.clientX - rect.left) / workspace.zoom;
-      const y1 = (start.clientY - rect.top) / workspace.zoom;
-      const x2 = (e.clientX - rect.left) / workspace.zoom;
-      const y2 = (e.clientY - rect.top) / workspace.zoom;
+      const startPoint = clientPointToCanvas(start.clientX, start.clientY, rect, workspace.zoom);
+      const currentPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+      const x1 = startPoint.x;
+      const y1 = startPoint.y;
+      const x2 = currentPoint.x;
+      const y2 = currentPoint.y;
       const left = Math.max(0, Math.min(x1, x2));
       const top = Math.max(0, Math.min(y1, y2));
       const right = Math.min(artboardWidth, Math.max(x1, x2));
@@ -519,8 +522,9 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     if (!artboardRef.current) return;
 
     const rect = artboardRef.current.getBoundingClientRect();
-    const clickX = Math.max(12, Math.round((e.clientX - rect.left) / workspace.zoom));
-    const clickY = Math.max(12, Math.round((e.clientY - rect.top) / workspace.zoom));
+    const clickPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+    const clickX = Math.max(12, Math.round(clickPoint.x));
+    const clickY = Math.max(12, Math.round(clickPoint.y));
 
     if (workspace.activeTool === 'comment') {
       setDraftComment({ x: clickX, y: clickY, text: '' });
@@ -588,8 +592,9 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     const elementType = e.dataTransfer.getData('application/forma-element') as ElementType;
     if (!elementType || !artboardRef.current) return;
     const rect = artboardRef.current.getBoundingClientRect();
-    const x = Math.max(8, Math.round((e.clientX - rect.left) / workspace.zoom));
-    const y = Math.max(8, Math.round((e.clientY - rect.top) / workspace.zoom));
+    const dropPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+    const x = Math.max(8, Math.round(dropPoint.x));
+    const y = Math.max(8, Math.round(dropPoint.y));
     dispatch({ type: 'ADD_ELEMENT', elementType, x, y });
     onUpdateWorkspace({ selectionTarget: 'element' });
   };
