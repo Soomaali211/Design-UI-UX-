@@ -102,7 +102,7 @@ const InspectorSection: React.FC<SectionProps> = ({ title, helpId, defaultOpen =
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="border-b border-slate-100 pb-3 last:border-b-0">
-      <button
+      <button data-touch-target
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="w-full min-h-[44px] py-2 flex items-center justify-between text-left text-xs font-semibold text-slate-800 hover:text-blue-600 cursor-pointer"
@@ -228,7 +228,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             <div className="text-[10px] font-mono uppercase tracking-wider text-blue-600">Screen Inspector</div>
             <h3 className="font-display font-bold text-xs text-slate-900 truncate">{activePage.name}</h3>
           </div>
-          <button
+          <button data-touch-target
             type="button"
             onClick={onClose}
             title="Close Inspector"
@@ -275,7 +275,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {(['landscape', 'portrait'] as ScreenOrientation[]).map((ori) => (
-                <button
+                <button data-touch-target
                   key={ori}
                   type="button"
                   onClick={() => onUpdateMetadata({ orientation: ori })}
@@ -308,7 +308,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded bg-slate-50 font-mono text-[11px]"
               />
               {activePage.backgroundColor && (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => onUpdatePage(activePage.id, { backgroundColor: undefined })}
                   className="min-h-[44px] px-2 py-1.5 rounded border border-slate-200 text-[11px] hover:bg-slate-50"
@@ -406,7 +406,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               Select any element or screen to inspect its properties.
             </p>
           </div>
-          <button
+          <button data-touch-target
             type="button"
             onClick={onClose}
             title="Close Inspector"
@@ -417,7 +417,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-4 text-xs">
-          <button
+          <button data-touch-target
             type="button"
             onClick={onSelectScreen}
             className="min-h-[44px] w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-50 text-blue-800 text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
@@ -450,7 +450,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               {VISUAL_STYLES.map((st) => {
                 const active = designSystem.visualStyles.includes(st.id);
                 return (
-                  <button
+                  <button data-touch-target
                     key={st.id}
                     type="button"
                     onClick={() => {
@@ -475,7 +475,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           </div>
 
           <div className="min-h-[44px] grid grid-cols-2 gap-2">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 onUpdateDesignSystem({
@@ -489,7 +489,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             >
               Light Mode
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateDesignSystem({ themeMode: 'dark' })}
               className={`py-1.5 rounded-lg border text-xs font-semibold ${
@@ -604,7 +604,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               {selectedElements.length} Elements Selected
             </h3>
           </div>
-          <button
+          <button data-touch-target
             type="button"
             onClick={onClose}
             title="Close Inspector"
@@ -630,7 +630,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 ).map((btn) => {
                   const Icon = btn.icon;
                   return (
-                    <button
+                    <button data-touch-target
                       key={btn.a}
                       type="button"
                       onClick={() => onAlignSelected(btn.a)}
@@ -643,7 +643,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-1.5 pt-1">
                 {onGroupSelected && (
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={onGroupSelected}
                     className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
@@ -653,7 +653,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   </button>
                 )}
                 {onUngroupSelected && (
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={onUngroupSelected}
                     className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
@@ -794,7 +794,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           </div>
           <h3 className="font-display font-bold text-xs text-slate-900 truncate">{el.name}</h3>
         </div>
-        <button
+        <button data-touch-target
           type="button"
           onClick={onClose}
           title="Close Inspector"
@@ -873,7 +873,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </label>
             <div className="flex flex-wrap gap-1.5">
               {IMAGE_PRESET_URLS.map((preset) => (
-                <button
+                <button data-touch-target
                   key={preset.label}
                   type="button"
                   onClick={() =>
@@ -885,7 +885,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 </button>
               ))}
               {el.content.imageUrl && (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => update((item) => ({ ...item, content: { ...item.content, imageUrl: '' } }))}
                   className="min-h-[44px] px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 hover:text-red-600"
@@ -1025,7 +1025,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               <span className="text-[11px] text-slate-600 block">Text Alignment</span>
               <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
                 {(['left', 'center', 'right'] as const).map((align) => (
-                  <button
+                  <button data-touch-target
                     key={align}
                     type="button"
                     onClick={() => update((item) => ({ ...item, appearance: { ...item.appearance, textAlign: align } }))}
