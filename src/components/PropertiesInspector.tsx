@@ -194,10 +194,25 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   const ResizeHandle = (
     <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize properties inspector"
+      aria-valuemin={256}
+      aria-valuemax={420}
+      aria-valuenow={panelWidth}
+      tabIndex={0}
       onPointerDown={startResizeRight}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const delta = event.key === 'ArrowLeft' ? 16 : -16;
+        onResizeWidth(Math.max(256, Math.min(420, panelWidth + delta)));
+      }}
       title="Drag to resize Inspector"
-      className="hidden md:block absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize touch-none hover:bg-blue-500/40 transition-colors z-10"
-    />
+      className="absolute left-0 top-0 bottom-0 w-11 cursor-col-resize touch-none hover:bg-blue-500/10 focus-visible:bg-blue-500/10 transition-colors z-10 flex items-center justify-center"
+    >
+      <span className="w-1 h-12 rounded-full bg-slate-300" aria-hidden="true" />
+    </div>
   );
 
   // 1. SCREEN INSPECTOR (when user clicks screen header or Screen Inspector trigger)
