@@ -160,7 +160,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ bottomFullscreen: workspace.bottomTab })}
             title={`Fullscreen ${workspace.bottomTab.replace('_', ' ')}`}
-            className="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer"
           >
             <Maximize2 className="w-3 h-3" />
             <span className="hidden sm:inline">Fullscreen</span>
@@ -169,7 +169,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
           <button
             type="button"
             onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
-            className="px-2 py-0.5 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] min-w-[44px] px-2 py-0.5 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
           >
             {workspace.bottomOpen ? (
               <>
@@ -208,7 +208,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   <button
                     type="button"
                     onClick={() => dispatch({ type: 'ADD_PAGE', name: `Screen ${project.pages.length + 1}` })}
-                    className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                    className="min-h-[44px] px-3 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Add Page</span>
@@ -252,7 +252,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                                 setRenamingId(null);
                               }
                             }}
-                            className="w-full px-1.5 py-0.5 text-xs border border-blue-500 rounded bg-white"
+                            className="w-full min-h-[44px] px-1.5 py-0.5 text-xs border border-blue-500 rounded bg-white"
                           />
                         ) : (
                           <span className="text-xs font-bold text-slate-900 truncate">{pg.name}</span>
@@ -264,7 +264,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             disabled={idx === 0}
                             onClick={() => dispatch({ type: 'REORDER_PAGE_LIST', fromIndex: idx, toIndex: idx - 1 })}
                             title="Move left"
-                            className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-800 disabled:opacity-25"
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
@@ -301,7 +301,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                               type="button"
                               onClick={() => dispatch({ type: 'DELETE_PAGE', pageId: pg.id })}
                               title="Delete page"
-                              className="p-0.5 text-slate-400 hover:text-red-600"
+                              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-red-600"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
