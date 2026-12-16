@@ -1,115 +1,134 @@
-# Phase 1 — Figma Desktop-Grade Workspace Specification
+# Phase 1 — Figma Desktop-Grade Android Workspace & Defect Remediation
 
-## Product boundary
+## Product intent
 
 - Product: Forma Design Studio.
 - Target: Android APK only.
-- Scope: UI design and prototyping only.
-- Experience: Full Figma Desktop-style editor capability adapted to Android, not a reduced mobile editor.
-- Preserve existing UI design project documents and their persisted identifiers.
-- Do not delete, rewrite, or auto-convert legacy records as part of workspace work.
+- Experience: Figma Desktop-grade design and prototyping workspace adapted to Android touch, not a reduced mobile editor.
+- Continue the current branch and existing implementation; do not restart the repository or rewrite the dashboard.
+- Remove defects and inconsistent behavior inherited from the previous system. Preserve sound functionality and data paths unless a verified defect requires a focused change.
 
-## Current implementation baseline
+## Workspace composition
 
-The current canvas is composed from:
-- `StudioTopToolbar` — tool commands, viewport controls, panel toggles.
-- `LeftNavigationPanel` — tool selection, layers, components, assets and related navigation.
-- `VisualCanvasEditor` — canvas viewport, artboard, object interaction and editing.
-- `PropertiesInspector` — selection and design-system properties.
-- `BottomWorkspacePanel` — pages, wireframes and user-flow views.
-- `workspaceState.ts` — persisted panel visibility, dimensions, active tool, zoom and viewport state.
+The current editor surfaces remain the implementation foundation:
 
-The Phase 1 work should evolve these existing components rather than replace the editor or rewrite the dashboard.
+- `StudioTopToolbar` — document commands, tools, zoom and panel toggles.
+- `LeftNavigationPanel` — contextual navigation for Layers, Assets, Components and Pages.
+- `VisualCanvasEditor` — primary canvas viewport, artboards and direct manipulation.
+- `PropertiesInspector` — context-sensitive design and layout properties.
+- `BottomWorkspacePanel` — pages, wireframes, prototype and contextual workspace views.
+- `workspaceState.ts` — workspace presentation preferences, kept separate from document content.
 
-## Target desktop workspace
+Refine or replace individual surfaces only where the defect audit identifies a concrete reason. Avoid parallel implementations of the same feature.
 
-1. **Top command bar**
-   - Project name and document menu.
-   - Main editing commands: undo, redo, save status.
-   - Selection and drawing tools, zoom and view controls.
-   - Share/export entry points only when their existing actions are supported.
-2. **Left navigation rail and contextual panel**
-   - Tool rail remains quickly accessible.
-   - Contextual tabs: Layers, Assets, Components, Pages.
-   - Layer tree supports hierarchy, visibility, lock and reorder affordances where implemented.
-3. **Central infinite canvas**
-   - Receives the largest available area.
-   - Keeps current element model and editing behavior.
-   - Supports pan, zoom, selection, transform handles, grid and guides.
-   - Artboards remain separate from the viewport coordinate system in future engine work.
-4. **Right properties inspector**
-   - Context-sensitive properties for canvas, page, one selected element, or multiple selected elements.
-   - Existing property editing remains functional.
-5. **Bottom contextual area**
-   - Pages, assets/library extensions, prototype timeline or other design-only panels.
-   - Can collapse to maximize canvas space.
+## Target interaction model
+
+### 1. Top command bar
+- Project/document identity and document commands.
+- Undo, redo and clear save status.
+- Selection, drawing and editing tools.
+- Zoom and viewport controls.
+- Every visible command must perform a real supported action.
+
+### 2. Left navigation
+- Contextual access to Layers, Assets, Components and Pages.
+- Layer hierarchy, selection synchronization, visibility, lock and reorder behavior.
+- Clear active-tab and panel open/close states.
+
+### 3. Central canvas
+- Canvas receives the largest available area and is the default workspace.
+- Stable document coordinate system independent of screen size and viewport zoom.
+- Reliable pan, zoom, selection, multi-selection, move, resize, snapping, guides and marquee selection.
+- Artboard and element geometry must not drift when panels open, orientation changes, or zoom changes.
+- Touch gestures must not conflict with browser scrolling or panel interaction.
+
+### 4. Right inspector
+- Context-sensitive properties for canvas, page, one selected object, or multiple selected objects.
+- Inspector values and canvas rendering remain synchronized.
+- Invalid or unsupported values must be handled safely.
+
+### 5. Bottom contextual workspace
+- Pages, wireframes, prototype and future design-only panels.
+- Collapsible or sheet-based presentation to maximize canvas space.
+- Opening a contextual view must not corrupt document selection or canvas geometry.
 
 ## Android adaptation
 
-The same editor capabilities remain available. Only panel presentation changes:
-- Canvas is the default and occupies the available screen.
-- Left and right panels become overlay drawers or bottom sheets on compact viewports; they must not permanently squeeze the canvas.
-- Tool access uses floating or compact toolbars with touch targets of at least 44 CSS px.
-- Panels open on demand and close after a deliberate selection where appropriate.
-- Bottom panels become sheets with a clear drag handle and close action.
-- Support portrait and landscape orientations.
-- Do not rely on hover; every action must work with touch.
-- Prevent accidental canvas gestures while the user interacts with panel controls.
-- Respect Android safe areas and the on-screen keyboard.
+- Compact screens prioritize the canvas; panels open as overlays or sheets rather than permanently squeezing the canvas.
+- Floating controls and toolbars use at least 44 CSS px touch targets.
+- Support portrait and landscape.
+- Respect system safe areas and the on-screen keyboard.
+- Provide predictable Android Back and Escape behavior.
+- Do not depend on hover for any essential action.
+- Panel controls must not accidentally trigger canvas gestures.
+- Closing a panel must restore the previous canvas interaction state.
 
-## Responsive behavior rules
+## Responsive behavior
 
-- Wide viewport (>= 1200 CSS px): left panel + canvas + right inspector, optional bottom dock.
-- Medium viewport (768–1199 CSS px): collapsible left/right panels; canvas remains primary.
-- Compact viewport (< 768 CSS px): canvas-first mode; panels open as overlays/sheets; floating tool access.
-- Do not change project document geometry when the viewport changes.
-- Persist panel preferences without persisting transient overlays as permanently open after a restart.
-- Preserve current workspace preferences where safe; add a versioned workspace-state migration before changing stored keys or meanings.
+- Wide (>= 1200 CSS px): docked left navigation, canvas, right inspector and optional bottom panel.
+- Medium (768–1199 CSS px): collapsible/overlay side panels with canvas priority.
+- Compact (< 768 CSS px): canvas-first presentation, floating tool access and sheets/drawers.
+- Viewport changes must never alter saved document geometry.
+- Persist stable workspace preferences; do not restore transient overlays as unexpectedly open.
 
-## Implementation sequence
+## Defect-remediation sequence
 
-### 1A — Workspace shell and viewport behavior
-- Introduce a small, typed viewport-layout resolver with deterministic breakpoints.
-- Keep project/document state separate from transient panel presentation.
-- Add compact panel presentation without changing project schema.
-- Keep existing desktop layout behavior as the wide-screen fallback.
-- Add unit tests for breakpoint resolution and state normalization.
+### 1A — Workspace shell and viewport
+- Continue the existing typed layout resolver and responsive panel integration.
+- Test breakpoint edges, safe-area insets, dynamic viewport height and panel dismissal.
+- Fix layout defects at their source rather than layering CSS workarounds.
 
-### 1B — Touch interaction and panel ergonomics
-- Audit pointer handlers and add touch-safe gesture boundaries.
-- Add accessible labels, focus handling, Escape/backdrop close behavior and minimum target sizes.
-- Verify panel resize controls have touch alternatives.
-- Ensure canvas pan/zoom and object move/resize remain distinct and do not conflict with browser scrolling.
+### 1B — Canvas and touch interactions
+- Audit pointer capture/cancel, pan/zoom, selection, move/resize, marquee and gesture boundaries.
+- Ensure one gesture produces one undoable transaction.
+- Verify coordinates remain stable across zoom, panels and orientation.
+- Add regression tests for every corrected defect.
 
-### 1C — Workspace visual refinement
-- Refine command hierarchy, tool rail, contextual tabs and inspector grouping.
-- Keep professional English UI labels and concise Somali contextual help.
-- Avoid decorative controls that do not perform a real action.
+### 1C — Layers, pages, components and inspector
+- Keep selection, z-order and layer tree synchronized.
+- Ensure reorder preserves element geometry.
+- Ensure page deletion/reorder/navigation cannot leave dangling references.
+- Ensure reusable component insertion preserves source templates and places content without overlap.
+- Ensure inspector edits update the correct selection and document state.
 
-## Safety and compatibility gates
+### 1D — Persistence, history and prototype
+- Verify autosave and reload round trips.
+- Ensure undo/redo does not unexpectedly change active page or selection context.
+- Ensure prototype history handles back/forward, deleted pages and empty projects safely.
+- Add defensive empty states rather than allowing missing records to crash the view.
 
-- No changes to IndexedDB project schema, project IDs, application ID, signing configuration, or release assets in Phase 1.
-- Do not remove GIS/code records or routes in this phase; product-boundary removal requires a separate import/reference audit and an explicit safe migration plan.
-- Do not run migrations against a user's real project store.
-- Use copied fixtures for migration and round-trip tests.
-- Existing UI project documents must open and save without loss.
-- Validate typecheck, unit tests, web bundle, Capacitor sync, Android debug APK, then signed release only after all checks pass.
-- No release APK should be published from this phase until the user approves the release candidate.
+### 1E — Visual consistency and Android ergonomics
+- Refine typography, spacing, hierarchy, panel density and floating controls.
+- Use professional English UI labels with concise Somali contextual help.
+- Remove dead controls, misleading affordances, duplicated actions and stale UI states.
+- Keep every interactive target usable by touch.
 
-## Phase 1 acceptance criteria
+## Regression-test policy
 
-- Wide-screen editor remains functional with the existing left/canvas/right/bottom arrangement.
-- Compact Android view gives the canvas the majority of the screen and opens panels as overlays/sheets.
-- All existing editing actions remain available by touch.
-- Panel visibility and layout preferences restore predictably.
-- Project JSON before and after opening/saving remains structurally compatible.
-- Automated tests pass and an Android debug APK compiles.
-- A real Android device test confirms portrait, landscape, touch, keyboard, and gesture behavior.
+For each defect:
+1. Add a test that fails for the defect when practical.
+2. Implement the smallest reliable fix.
+3. Run the focused test and complete unit suite.
+4. Run typecheck, production build and Android debug compilation.
+5. Check neighboring features for regressions.
 
-## Phase 1C implementation notes
+Do not treat a passing build as proof of correct touch behavior; real Android device verification remains mandatory before release.
 
-- The HTML viewport opts into safe-area-aware rendering with `viewport-fit=cover`.
-- The shared application shell uses the dynamic viewport height (`100dvh), with a `100vh` fallback.
-- The shell applies CSS environment insets on all four edges so edge-to-edge Android system bars do not cover workspace controls.
-- The app root remains a flex column with a min-height-zero content region; project/canvas coordinates and stored workspace preferences are unchanged.
-- Android keyboard resize behavior and real-device portrait/landscape behavior remain acceptance checks; no native soft-input flags or keyboard dependencies were changed.
+## Safety and compatibility
+
+- No broad repository reset or destructive cleanup.
+- Do not silently delete or migrate project records.
+- Keep application ID `com.formastudio.app` and existing signing identity stable.
+- Audit all imports and runtime references before removing legacy modules or dependencies.
+- Keep PR #6 Draft and unmerged until explicitly approved.
+- Do not publish a release APK without explicit approval.
+
+## Acceptance criteria
+
+- The editor opens into a canvas-first workspace.
+- Panels open and close predictably without corrupting canvas geometry or state.
+- Core editing workflows work by touch in portrait and landscape.
+- Layers, pages, components, inspector, prototype and history remain synchronized.
+- Known defects from the previous system have reproducible regression tests and verified fixes.
+- Typecheck, unit tests, production build, Capacitor sync and Android debug APK compilation pass.
+- Real Android device testing confirms touch, keyboard, Back navigation, safe areas and persistence.
