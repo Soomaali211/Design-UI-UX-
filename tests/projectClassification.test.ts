@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyProjectRecord, isUiDesignProject } from '../src/utils/projectClassification';
+import { classifyProjectRecord, isPureUiDesignProject } from '../src/utils/projectClassification';
 
 function uiProject(overrides: Record<string, unknown> = {}) {
   return {
@@ -19,7 +19,7 @@ test('classifies a valid standard UI design project for preservation', () => {
   const result = classifyProjectRecord(uiProject());
   assert.equal(result.kind, 'ui');
   assert.equal(result.isUiDesignProject, true);
-  assert.equal(isUiDesignProject(uiProject()), true);
+  assert.equal(isPureUiDesignProject(uiProject()), true);
 });
 
 test('preserves a blank UI project with an empty pages array', () => {
@@ -51,9 +51,11 @@ test('flags UI projects with GIS or code payloads as mixed for manual migration 
   const codeMixed = classifyProjectRecord(uiProject({ codeProject: { files: {} } }));
 
   assert.equal(gisMixed.kind, 'mixed');
-  assert.equal(gisMixed.isUiDesignProject, true);
+  assert.equal(gisMixed.isUiDesignProject, false);
+  assert.equal(gisMixed.containsUiDesignData, true);
   assert.equal(codeMixed.kind, 'mixed');
-  assert.equal(codeMixed.isUiDesignProject, true);
+  assert.equal(codeMixed.isUiDesignProject, false);
+  assert.equal(codeMixed.containsUiDesignData, true);
 });
 
 test('does not guess when the record is malformed or lacks UI document structure', () => {
