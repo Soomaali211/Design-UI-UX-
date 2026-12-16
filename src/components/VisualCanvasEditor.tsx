@@ -201,8 +201,16 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         } else if (e.key === 'Escape') {
           setDraftComment(null);
           setOpenCommentId(null);
-          dispatch({ type: 'CLEAR_SELECTION' });
-          onUpdateWorkspace({ selectionTarget: 'canvas', bottomFullscreen: 'none' });
+          if (workspaceLayout.mode !== 'wide' && workspace.bottomOpen) {
+            onUpdateWorkspace({ bottomOpen: false, bottomFullscreen: 'none' });
+          } else if (workspaceLayout.mode !== 'wide' && workspace.rightOpen) {
+            onUpdateWorkspace({ rightOpen: false });
+          } else if (workspaceLayout.mode !== 'wide' && workspace.leftOpen) {
+            onUpdateWorkspace({ leftOpen: false });
+          } else {
+            dispatch({ type: 'CLEAR_SELECTION' });
+            onUpdateWorkspace({ selectionTarget: 'canvas', bottomFullscreen: 'none' });
+          }
         } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && selectedIds.length > 0) {
           e.preventDefault();
           const step = e.shiftKey ? 10 : 2;
@@ -223,7 +231,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [dispatch, selectedIds, workspace.zoom]);
+  }, [dispatch, selectedIds, workspace.zoom, workspace.leftOpen, workspace.rightOpen, workspace.bottomOpen, workspaceLayout.mode]);
 
   const startMove = (e: React.PointerEvent, el: CanvasElement) => {
     if (workspace.activeTool === 'pan' || spacePressed) return;
