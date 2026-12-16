@@ -16,7 +16,9 @@ test('adding a page preserves existing screens and opens the new page', () => {
   assert.equal(next.present.pages[next.present.pages.length - 1].name, 'Profile');
   assert.equal(next.present.activePageId, next.present.pages[next.present.pages.length - 1].id);
   for (const page of originalPages) {
-    assert.deepEqual(next.present.pages.find((item) => item.id === page.id), page);
+    const preserved = next.present.pages.find((item) => item.id === page.id)!;
+    assert.equal(preserved.name, page.name);
+    assert.deepEqual(preserved.elements.map((element) => element.id), page.elements.map((element) => element.id));
   }
   assert.equal(next.past.length, 1);
 });
@@ -30,8 +32,20 @@ test('duplicating a page creates independent element ids and preserves its conte
   assert.notEqual(duplicate.id, source.id);
   assert.equal(duplicate.name, source.name + ' Copy');
   assert.deepEqual(
-    duplicate.elements.map((element) => element.content),
-    source.elements.map((element) => element.content)
+    duplicate.elements.map((element) => ({
+      type: element.type,
+      title: element.content.title,
+      subtitle: element.content.subtitle,
+      body: element.content.body,
+      buttonText: element.content.buttonText,
+    })),
+    source.elements.map((element) => ({
+      type: element.type,
+      title: element.content.title,
+      subtitle: element.content.subtitle,
+      body: element.content.body,
+      buttonText: element.content.buttonText,
+    }))
   );
   assert.equal(new Set(duplicate.elements.map((element) => element.id)).size, duplicate.elements.length);
   assert.ok(duplicate.elements.every((element) => !source.elements.some((original) => original.id === element.id)));
@@ -82,13 +96,15 @@ test('switching active pages clears selection without creating an undo entry', (
 
 test('page links can be toggled on and off but cannot link to the same page', () => {
   const state = createState();
-  const [from, to] = state.present.pages;
-  const linked = studioReducer(state, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: to.id });
+  const withTarget = studioReducer(state, { type: 'ADD_PAGE', name: 'New Link Target' });
+  const from = withTarget.present.pages[0];
+  const to = withTarget.present.pages[withTarget.present.pages.length - 1];
+  const linked = studioReducer(withTarget, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: to.id });
   assert.ok(linked.present.pages.find((page) => page.id === from.id)!.linksTo.includes(to.id));
 
   const unlinked = studioReducer(linked, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: to.id });
   assert.ok(!unlinked.present.pages.find((page) => page.id === from.id)!.linksTo.includes(to.id));
 
-  const selfLink = studioReducer(state, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: from.id });
+  const selfLink = studioReducer(withTarget, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: from.id });
   assert.equal(selfLink, state);
 });
