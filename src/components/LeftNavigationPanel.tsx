@@ -194,7 +194,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             const Icon = item.icon;
             const active = workspace.leftOpen && workspace.leftSection === item.id;
             return (
-              <button
+              <button data-touch-target
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
@@ -215,7 +215,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
         </div>
 
         <div className="px-1.5 pt-2 border-t border-slate-800 hidden sm:block">
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
             title={workspace.leftOpen ? 'Collapse navigation to icons' : 'Expand navigation'}
@@ -254,7 +254,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 {NAV_ITEMS.find((i) => i.id === workspace.leftSection)?.desc}
               </div>
             </div>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateWorkspace({ leftOpen: false })}
               title="Close Left Panel"
@@ -283,7 +283,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() =>
                       dispatch({
@@ -295,7 +295,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                   >
                     Select All ({activePage.elements.length})
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => dispatch({ type: 'CLEAR_SELECTION' })}
                     className="py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 font-medium text-[11px]"
@@ -319,7 +319,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     ).map((btn) => {
                       const Icon = btn.icon;
                       return (
-                        <button
+                        <button data-touch-target
                           key={btn.a}
                           type="button"
                           disabled={selectedIds.length === 0}
@@ -335,7 +335,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button
+                  <button data-touch-target
                     type="button"
                     disabled={selectedIds.length < 2}
                     onClick={() => dispatch({ type: 'GROUP_SELECTED' })}
@@ -344,7 +344,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     <Group className="w-3.5 h-3.5" />
                     <span>Group</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     disabled={selectedIds.length === 0}
                     onClick={() => dispatch({ type: 'UNGROUP_SELECTED' })}
@@ -353,7 +353,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     <Ungroup className="w-3.5 h-3.5" />
                     <span>Ungroup</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     disabled={selectedIds.length === 0}
                     onClick={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
@@ -362,7 +362,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     <CopyPlus className="w-3.5 h-3.5" />
                     <span>Duplicate</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     disabled={selectedIds.length === 0}
                     onClick={() => dispatch({ type: 'DELETE_SELECTED' })}
@@ -398,7 +398,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           sel ? 'border-blue-600 bg-blue-50/70' : 'border-slate-200 bg-white'
                         }`}
                       >
-                        <button
+                        <button data-touch-target
                           type="button"
                           aria-pressed={sel}
                           aria-label={`Select layer ${el.name}`}
@@ -414,7 +414,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           </div>
                         </button>
                         <div className="flex items-center gap-0.5 shrink-0">
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -426,7 +426,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -438,7 +438,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -454,7 +454,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           >
                             {el.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-amber-600" />}
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -491,7 +491,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                   {componentSearch && (
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => setComponentSearch('')}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
@@ -514,7 +514,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                       <div className="text-[11px] font-semibold text-slate-400">{cat}</div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {items.map((item) => (
-                          <button
+                          <button data-touch-target
                             key={item.type}
                             type="button"
                             draggable
@@ -538,7 +538,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                       <HelpHint helpId="workflow_reusable_components" />
                     </span>
                     {selectedElements.length === 1 && (
-                      <button
+                      <button data-touch-target
                         type="button"
                         onClick={() => {
                           setSaveCompName(selectedElements[0].name);
@@ -567,10 +567,10 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                       />
                       {compNameError && <div className="text-[11px] text-red-600">{compNameError}</div>}
                       <div className="flex justify-end gap-1.5">
-                        <button type="button" onClick={() => setShowSaveComp(false)} className="px-2 py-1 text-[11px] text-slate-600">
+                        <button data-touch-target type="button" onClick={() => setShowSaveComp(false)} className="px-2 py-1 text-[11px] text-slate-600">
                           Cancel
                         </button>
-                        <button
+                        <button data-touch-target
                           type="button"
                           onClick={() => {
                             if (!saveCompName.trim()) {
@@ -600,14 +600,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                         <div className="text-[10px] text-slate-500">{rc.template.type}</div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
+                        <button data-touch-target
                           type="button"
                           onClick={() => dispatch({ type: 'INSERT_REUSABLE_COMPONENT', componentId: rc.id })}
                           className="min-h-[44px] min-w-[64px] px-3 py-2 rounded bg-slate-900 text-white text-[10px] font-semibold"
                         >
                           Insert
                         </button>
-                        <button
+                        <button data-touch-target
                           type="button"
                           onClick={() => dispatch({ type: 'DELETE_REUSABLE_COMPONENT', componentId: rc.id })}
                           className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-red-600"
@@ -630,7 +630,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                   </span>
                   <div className="space-y-2">
                     {CURATED_MEDIA_ASSETS.map((asset) => (
-                      <button
+                      <button data-touch-target
                         key={asset.id}
                         type="button"
                         onClick={() =>
@@ -667,7 +667,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                       { label: 'Secondary', hex: project.designSystem.secondaryColor },
                       { label: 'Accent', hex: project.designSystem.accentColor },
                     ].map((sw) => (
-                      <button
+                      <button data-touch-target
                         key={sw.label}
                         type="button"
                         onClick={() => {
@@ -710,7 +710,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                       { id: 'blank', label: 'Blank Page', desc: 'Clear page elements and build freely' },
                     ] as const
                   ).map((tpl) => (
-                    <button
+                    <button data-touch-target
                       key={tpl.id}
                       type="button"
                       onClick={() =>
@@ -732,7 +732,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                   <span className="text-[11px] font-semibold text-slate-700 block">Screen Orientation</span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(['landscape', 'portrait'] as const).map((ori) => (
-                      <button
+                      <button data-touch-target
                         key={ori}
                         type="button"
                         onClick={() => dispatch({ type: 'UPDATE_METADATA', patch: { orientation: ori } })}
@@ -769,7 +769,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     placeholder="New screen name..."
                     className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
                   />
-                  <button
+                  <button data-touch-target
                     type="submit"
                     className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
                   >
@@ -799,7 +799,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -811,7 +811,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                             <CopyPlus className="w-3.5 h-3.5" />
                           </button>
                           {project.pages.length > 1 && (
-                            <button
+                            <button data-touch-target
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -828,7 +828,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     ))}
                 </div>
 
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'pages' })}
                   className="w-full py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
@@ -850,7 +850,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     .map((target) => {
                       const linked = activePage.linksTo.includes(target.id);
                       return (
-                        <button
+                        <button data-touch-target
                           key={target.id}
                           type="button"
                           onClick={() =>
@@ -867,14 +867,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     })}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'user_flow' })}
                     className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold"
                   >
                     Bottom Flow
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomFullscreen: 'user_flow' })}
                     className="py-1.5 px-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1"
@@ -889,7 +889,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             {/* 8. WIREFRAMES SECTION */}
             {workspace.leftSection === 'wireframes' && (
               <div className="space-y-3">
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() =>
                     onUpdateWorkspace({
@@ -925,14 +925,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'wireframes' })}
                     className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold"
                   >
                     Bottom Panel
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
                     className="py-1.5 px-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1"
@@ -963,7 +963,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 </label>
 
                 <div className="grid grid-cols-2 gap-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() =>
                       dispatch({
@@ -983,7 +983,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     <Sun className="w-3.5 h-3.5" />
                     <span>Light</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { themeMode: 'dark' } })}
                     className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
@@ -1073,7 +1073,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     {VISUAL_STYLE_LIST.map((st) => {
                       const active = project.designSystem.visualStyles.includes(st.id);
                       return (
-                        <button
+                        <button data-touch-target
                           key={st.id}
                           type="button"
                           onClick={() => {
@@ -1182,7 +1182,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 </label>
 
                 <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => dispatch({ type: 'APPLY_PLAN_TO_SITEMAP' })}
                     className="w-full py-1.5 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold flex items-center justify-center gap-1.5"
@@ -1190,7 +1190,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
                     <span>Sync Required Pages to Sitemap</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={onOpenHandoff}
                     className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5"
