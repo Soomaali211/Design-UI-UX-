@@ -80,3 +80,11 @@ h1, h2, h3, h4, .font-display {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Android/WebView touch ergonomics for primary workspace actions. */
+@media (pointer: coarse) {
+  button[data-touch-target] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
