@@ -23,8 +23,10 @@ import {
   WorkspaceState,
 } from '../types/studio';
 import { StudioAction } from '../utils/studioReducer';
+import { PanelPresentation } from '../utils/workspaceLayout';
 
 interface BottomWorkspacePanelProps {
+  presentation: PanelPresentation;
   project: ProjectState;
   activePage: SitemapPage;
   selectedIds: string[];
@@ -41,6 +43,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
 };
 
 export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
+  presentation,
   project,
   activePage,
   selectedIds,
@@ -92,7 +95,14 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
   });
 
   return (
-    <div className="bg-white border-t border-slate-200 shrink-0 relative z-20">
+    <div
+      className={`bg-white border-t border-slate-200 shrink-0 z-40 ${
+        presentation === 'sheet'
+          ? 'fixed inset-x-0 bottom-0 shadow-2xl rounded-t-xl'
+          : 'relative'
+      }`}
+      style={presentation === 'sheet' ? { maxHeight: '72dvh' } : undefined}
+    >
       {/* Top Drag Resizer when open */}
       {workspace.bottomOpen && (
         <div
@@ -178,7 +188,14 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
 
       {/* Resizable Drawer Body */}
       {workspace.bottomOpen && (
-        <div style={{ height: workspace.bottomHeight }} className="overflow-y-auto studio-scroll p-3.5 bg-white">
+        <div
+          style={{
+            height: presentation === 'sheet'
+              ? Math.min(workspace.bottomHeight, Math.max(180, window.innerHeight * 0.58))
+              : workspace.bottomHeight,
+          }}
+          className="overflow-y-auto studio-scroll p-3.5 bg-white"
+        >
           {/* 1. PAGES TAB */}
           {workspace.bottomTab === 'pages' && (
             <div className="space-y-2.5">
