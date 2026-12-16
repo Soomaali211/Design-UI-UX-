@@ -77,7 +77,7 @@ test('switching active pages clears selection without creating an undo entry', (
   assert.equal(next.present.activePageId, target.id);
   assert.deepEqual(next.selectedIds, []);
   assert.equal(next.past.length, state.past.length);
-  assert.equal(next.present, state.present);
+  assert.equal(next.present.pages, state.present.pages);
 });
 
 test('page links can be toggled on and off but cannot link to the same page', () => {
