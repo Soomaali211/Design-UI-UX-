@@ -162,7 +162,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
               >
                 {isApproved ? `Approved by ${project.approval.approvedBy || 'Lead'}` : 'Status: Design Draft (Pre-Handoff)'}
               </span>
-              <button
+              <button data-touch-target
                 type="button"
                 onClick={() => setImportOpen((v) => !v)}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
@@ -199,10 +199,10 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
               />
               {importError && <div className="text-xs text-red-600 font-medium">{importError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setImportOpen(false)} className="px-3 py-1.5 text-xs text-slate-600">
+                <button data-touch-target type="button" onClick={() => setImportOpen(false)} className="px-3 py-1.5 text-xs text-slate-600">
                   Cancel
                 </button>
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={handleApplyImport}
                   className="px-3.5 py-1.5 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700"
@@ -273,7 +273,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
               )}
 
               {isApproved ? (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => onUpdateApproval({ status: 'draft', approvedAt: null })}
                   className="w-full py-2.5 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2"
@@ -282,7 +282,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
                   <span>Reopen Design for Edits</span>
                 </button>
               ) : (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={handleApproveClick}
                   className={`w-full py-2.5 px-4 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
@@ -324,7 +324,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
                     { id: 'json', label: 'Project JSON' },
                   ] as { id: HandoffTab; label: string }[]
                 ).map((t) => (
-                  <button
+                  <button data-touch-target
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id)}
@@ -338,7 +338,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={handleCopy}
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
@@ -346,7 +346,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
                   <Copy className="w-3.5 h-3.5" />
                   <span>{copiedKey === activeTab ? 'Copied!' : 'Copy'}</span>
                 </button>
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={handleDownload}
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5"
