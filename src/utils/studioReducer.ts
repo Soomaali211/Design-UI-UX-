@@ -692,10 +692,15 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const selected = page.elements.filter((el) => state.selectedIds.includes(el.id) && !el.locked);
       if (selected.length === 0) return state;
 
-      // Single selection aligns relative to 1120px artboard; multi aligns to selection bounding box
+      // A single selection aligns to the active artboard; multi-selection aligns to its own bounds.
+      const artboardWidth = present.metadata.orientation === 'portrait' ? 480 : 1120;
+      const artboardHeight = Math.max(
+        present.metadata.orientation === 'portrait' ? 860 : 920,
+        page.elements.reduce((max, el) => Math.max(max, el.frame.y + el.frame.height + 120), 820)
+      );
       const bounds =
         selected.length === 1
-          ? { minX: 24, maxX: 1096, minY: 20, maxY: 960 }
+          ? { minX: 24, maxX: artboardWidth - 24, minY: 20, maxY: artboardHeight - 20 }
           : {
               minX: Math.min(...selected.map((s) => s.frame.x)),
               maxX: Math.max(...selected.map((s) => s.frame.x + s.frame.width)),
