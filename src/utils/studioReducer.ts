@@ -433,12 +433,25 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory(state, { ...present, designSystem: nextDs, pages: nextPages });
     }
 
-    case 'SET_ACTIVE_PAGE':
+    case 'SET_ACTIVE_PAGE': {
+      if (!present.pages.some((page) => page.id === action.pageId)) return state;
+      if (present.activePageId === action.pageId && state.selectedIds.length === 0) return state;
+
+      // Page selection is view state, not a document edit. Keep undo/redo snapshots
+      // aligned with the selected page wherever that page exists in each snapshot.
+      const alignSnapshotPage = (snapshot: ProjectState): ProjectState =>
+        snapshot.pages.some((page) => page.id === action.pageId)
+          ? { ...snapshot, activePageId: action.pageId }
+          : snapshot;
+
       return {
         ...state,
+        past: state.past.map(alignSnapshotPage),
         present: { ...present, activePageId: action.pageId },
+        future: state.future.map(alignSnapshotPage),
         selectedIds: [],
       };
+    }
 
     case 'ADD_PAGE': {
       const idx = present.pages.length;
