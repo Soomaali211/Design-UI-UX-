@@ -104,7 +104,7 @@ const InspectorSection: React.FC<SectionProps> = ({ title, helpId, defaultOpen =
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full py-1.5 flex items-center justify-between text-left text-xs font-semibold text-slate-800 hover:text-blue-600 cursor-pointer"
+        className="w-full min-h-[44px] py-2 flex items-center justify-between text-left text-xs font-semibold text-slate-800 hover:text-blue-600 cursor-pointer"
       >
         <span className="inline-flex items-center gap-1">
           <span>{title}</span>
@@ -472,7 +472,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   visualStyles: designSystem.visualStyles.filter((s) => s !== 'dark_ui'),
                 })
               }
-              className={`py-1.5 rounded-lg border text-xs font-semibold ${
+              className={`min-h-[44px] py-2 rounded-lg border text-xs font-semibold ${
                 designSystem.themeMode === 'light' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
             >
@@ -623,7 +623,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       key={btn.a}
                       type="button"
                       onClick={() => onAlignSelected(btn.a)}
-                      className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 flex items-center justify-center"
+                      className="min-h-[44px] min-w-[44px] p-1.5 rounded border border-slate-200 hover:bg-slate-50 flex items-center justify-center"
                     >
                       <Icon className="w-3.5 h-3.5" />
                     </button>
