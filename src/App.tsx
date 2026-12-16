@@ -94,7 +94,11 @@ export default function App() {
           dispatch({ type: 'LOAD_PROJECT', project: latestFull });
         }
       } else {
-        await saveProjectPersistent(project);
+        try {
+          await saveProjectPersistent(project);
+        } catch {
+          // Keep the editor usable; the manual save action can report/retry later.
+        }
         if (!cancelled) await refreshSavedProjects();
       }
       hydratedRef.current = true;
@@ -121,7 +125,9 @@ export default function App() {
   // Auto-persist active project across local cache, IndexedDB, Electron %APPDATA%, and Android Data dir
   useEffect(() => {
     if (!hydratedRef.current) return;
-    void saveProjectPersistent(project).then(() => refreshSavedProjects());
+    void saveProjectPersistent(project)
+      .then(() => refreshSavedProjects())
+      .catch(() => setSaveFlash(false));
   }, [project, refreshSavedProjects]);
 
   // Persist workspace panel state independently of project
@@ -148,10 +154,17 @@ export default function App() {
     setWorkspace(getDefaultWorkspaceState(width));
   };
 
-  const handleManualSave = () => {
-    void saveProjectPersistent(project).then(() => refreshSavedProjects());
-    setSaveFlash(true);
-    setTimeout(() => setSaveFlash(false), 1600);
+  const handleManualSave = async () => {
+    setSaveFlash(false);
+    try {
+      await saveProjectPersistent(project);
+      await refreshSavedProjects();
+      setSaveFlash(true);
+      setTimeout(() => setSaveFlash(false), 1600);
+    } catch {
+      // Do not display "Saved" when every available storage backend failed.
+      setSaveFlash(false);
+    }
   };
 
   const handleCreateConfiguredProject = (options: CreateStarterOptions) => {
@@ -159,7 +172,9 @@ export default function App() {
       ...options,
       projectNumber: options.projectNumber ?? savedProjects.length + 1,
     });
-    void saveProjectPersistent(created).then(() => refreshSavedProjects());
+    void saveProjectPersistent(created)
+      .then(() => refreshSavedProjects())
+      .catch(() => setSaveFlash(false));
     dispatch({ type: 'LOAD_PROJECT', project: created });
     setWorkspace((prev) => ({
       ...prev,
