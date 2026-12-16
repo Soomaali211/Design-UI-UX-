@@ -9,6 +9,7 @@ import {
   SavedProjectSummary,
 } from '../types/studio';
 import { detectFileLanguage, normalizeRepoPath } from './codeAnalyzer';
+import { serializeProjectSave } from './projectSaveQueue';
 import { buildCodeProjectConfig } from './codeProjectImporter';
 import {
   deleteSavedProject as deleteLocalStorageProject,
@@ -207,7 +208,8 @@ async function syncLegacyLocalProjectsToDb(): Promise<void> {
   }
 }
 
-export async function saveProjectPersistent(project: ProjectState): Promise<void> {
+export function saveProjectPersistent(project: ProjectState): Promise<void> {
+  return serializeProjectSave(project.metadata.id, async () => {
   const stamped: ProjectState = {
     ...project,
     metadata: {
@@ -248,8 +250,8 @@ export async function saveProjectPersistent(project: ProjectState): Promise<void
       // IndexedDB copy remains intact
     }
   }
+  });
 }
-
 export async function listProjectsPersistent(): Promise<SavedProjectSummary[]> {
   if (typeof window !== 'undefined' && window.formaDesktop) {
     try {
