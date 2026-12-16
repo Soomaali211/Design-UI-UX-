@@ -56,7 +56,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
 
   const sortedPages = [...project.pages].sort((a, b) => a.order - b.order);
-  const orderedWireframeElements = [...activePage.elements].sort((a, b) => a.frame.y - b.frame.y || a.zIndex - b.zIndex);
+  const orderedWireframeElements = [...activePage.elements].sort((a, b) => a.zIndex - b.zIndex);
 
   const handleTabClick = (tab: BottomWorkspaceTab) => {
     if (workspace.bottomOpen && workspace.bottomTab === tab) {
@@ -418,7 +418,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                                   toIndex: idx - 1,
                                 });
                               }}
-                              className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30"
+                              className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-500 hover:text-slate-900 disabled:opacity-30"
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
