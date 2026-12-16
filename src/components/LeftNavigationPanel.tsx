@@ -785,15 +785,23 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     .map((pg) => (
                       <div
                         key={pg.id}
-                        onClick={() => dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id })}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${
+                        role="group"
+                        aria-label={`Page actions for ${pg.name}`}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                           pg.id === activePage.id
                             ? 'border-blue-600 bg-blue-50/70'
                             : 'border-slate-200 bg-white hover:bg-slate-50'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-900 truncate">{pg.name}</div>
+                        <div className="min-w-0 flex-1">
+                          <button data-touch-target
+                            type="button"
+                            aria-pressed={pg.id === activePage.id}
+                            onClick={() => dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id })}
+                            className="w-full text-left font-semibold text-slate-900 truncate"
+                          >
+                            {pg.name}
+                          </button>
                           <div className="text-[10px] font-mono text-slate-500 truncate">
                             {pg.slug} · {pg.elements.length} el
                           </div>
@@ -911,16 +919,21 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     Sections on {activePage.name} ({activePage.elements.length})
                   </span>
                   {activePage.elements.map((el, idx) => (
-                    <div
+                    <button data-touch-target
                       key={el.id}
-                      onClick={() => dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id] })}
-                      className="px-2.5 py-1.5 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between text-[11px] cursor-pointer hover:bg-white"
+                      type="button"
+                      aria-pressed={selectedIds.includes(el.id)}
+                      onClick={() => {
+                        dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id] });
+                        onUpdateWorkspace({ selectionTarget: 'element' });
+                      }}
+                      className="w-full px-2.5 py-2 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between text-left text-[11px] hover:bg-white"
                     >
                       <span className="truncate font-medium">
                         {idx + 1}. {el.name}
                       </span>
                       <span className="font-mono text-slate-400">{el.type}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
 
