@@ -223,11 +223,9 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   return (
                     <div
                       key={pg.id}
-                      onClick={() => {
-                        dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id });
-                        onUpdateWorkspace({ previewMode: 'canvas' });
-                      }}
-                      className={`p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      role="group"
+                      aria-label={`Page actions for ${pg.name}`}
+                      className={`p-2.5 rounded-xl border transition-colors ${
                         isCurrent ? 'border-blue-600 bg-blue-50/70' : 'border-slate-200 bg-slate-50 hover:bg-white'
                       }`}
                     >
@@ -256,7 +254,17 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             className="w-full min-h-[44px] px-1.5 py-0.5 text-xs border border-blue-500 rounded bg-white"
                           />
                         ) : (
-                          <span className="text-xs font-bold text-slate-900 truncate">{pg.name}</span>
+                          <button data-touch-target
+                            type="button"
+                            aria-pressed={isCurrent}
+                            onClick={() => {
+                              dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id });
+                              onUpdateWorkspace({ previewMode: 'canvas' });
+                            }}
+                            className="min-w-0 flex-1 text-left text-xs font-bold text-slate-900 truncate"
+                          >
+                            {pg.name}
+                          </button>
                         )}
 
                         <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
