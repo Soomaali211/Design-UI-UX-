@@ -33,6 +33,7 @@ import { SitemapBuilderView } from './SitemapBuilderView';
 import { StudioTopToolbar } from './StudioTopToolbar';
 import { WireframeDesignerView } from './WireframeDesignerView';
 import { resolveWorkspaceLayout } from '../utils/workspaceLayout';
+import { resolveMarqueeSelection, restoreMarqueeSelection } from '../utils/canvasSelection';
 
 interface VisualCanvasEditorProps {
   project: ProjectState;
@@ -105,7 +106,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
   const panStartRef = useRef<{ clientX: number; clientY: number; origX: number; origY: number } | null>(null);
-  const selectionStartRef = useRef<{ clientX: number; clientY: number; baseIds: string[]; additive: boolean } | null>(null);
+  const selectionStartRef = useRef<{ clientX: number; clientY: number; baseIds: string[]; additive: boolean; baseTarget: WorkspaceState['selectionTarget'] } | null>(null);
   const suppressArtboardClickRef = useRef(false);
   const dragInfo = useRef<{
     mode: 'move' | 'resize';
@@ -339,6 +340,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         clientY: e.clientY,
         baseIds: [...selectedIds],
         additive: e.shiftKey,
+        baseTarget: workspace.selectionTarget,
       };
       suppressArtboardClickRef.current = false;
       setSelectionRect({ x: 0, y: 0, width: 0, height: 0 });
@@ -365,7 +367,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
           const frame = el.frame;
           return el.visible && frame.x < right && frame.x + frame.width > left && frame.y < bottom && frame.y + frame.height > top;
         }).map((el) => el.id);
-        const nextIds = start.additive ? Array.from(new Set([...start.baseIds, ...hits])) : hits;
+        const nextIds = resolveMarqueeSelection(start.baseIds, hits, start.additive);
         dispatch({ type: 'SELECT_ELEMENTS', ids: nextIds });
         onUpdateWorkspace({ selectionTarget: nextIds.length ? 'element' : 'canvas' });
         suppressArtboardClickRef.current = true;
@@ -494,6 +496,12 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
       panStartRef.current = null;
     }
 
+    const selectionStart = selectionStartRef.current;
+    if (selectionStart) {
+      const restoredSelection = restoreMarqueeSelection(selectionStart.baseIds, selectionStart.baseTarget);
+      dispatch({ type: 'SELECT_ELEMENTS', ids: restoredSelection.selectedIds });
+      onUpdateWorkspace({ selectionTarget: restoredSelection.selectionTarget });
+    }
     selectionStartRef.current = null;
     setSelectionRect(null);
     setIsPanning(false);
