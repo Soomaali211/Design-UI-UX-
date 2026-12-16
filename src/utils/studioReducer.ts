@@ -156,6 +156,7 @@ export type StudioAction =
   | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; overrides?: Partial<CanvasElement> }
   | { type: 'UPDATE_ELEMENTS'; ids: string[]; updater: (el: CanvasElement) => CanvasElement; skipHistory?: boolean }
   | { type: 'UPDATE_ELEMENT_FRAME'; id: string; frame: Partial<CanvasElement['frame']>; skipHistory?: boolean }
+  | { type: 'COMMIT_ELEMENT_FRAME_EDIT'; beforeFrames: Array<{ id: string; frame: CanvasElement['frame'] }> }
   | { type: 'UPDATE_RESPONSIVE_OVERRIDE'; id: string; breakpoint: Exclude<BreakpointMode, 'desktop'>; patch: Partial<CanvasElement['frame'] & CanvasElement['layout'] & CanvasElement['appearance']> }
   | { type: 'DELETE_SELECTED' }
   | { type: 'DUPLICATE_SELECTED' }
@@ -604,6 +605,24 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         return { ...state, present: nextProject };
       }
       return pushHistory(state, nextProject);
+    }
+
+    case 'COMMIT_ELEMENT_FRAME_EDIT': {
+      if (action.beforeFrames.length === 0) return state;
+      const beforeById = new Map(action.beforeFrames.map(({ id, frame }) => [id, frame]));
+      const page = getActivePage(present);
+      const changed = page.elements.some((el) => {
+        const before = beforeById.get(el.id);
+        return before && (before.x !== el.frame.x || before.y !== el.frame.y || before.width !== el.frame.width || before.height !== el.frame.height);
+      });
+      if (!changed) return state;
+      const previousPresent = mutateActivePageElements(present, (els) =>
+        els.map((el) => {
+          const before = beforeById.get(el.id);
+          return before ? { ...el, frame: { ...before } } : el;
+        })
+      );
+      return pushHistory({ ...state, present: previousPresent }, present);
     }
 
     case 'UPDATE_RESPONSIVE_OVERRIDE': {
