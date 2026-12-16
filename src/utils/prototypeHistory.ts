@@ -11,7 +11,10 @@ export function prunePrototypeHistory(
   currentPageId?: string,
   limit = 6
 ): string[] {
-  const valid = history.filter((id) => validPageIds.has(id));
+  const valid: string[] = [];
+  for (const id of history) {
+    if (validPageIds.has(id) && valid[valid.length - 1] !== id) valid.push(id);
+  }
   if (currentPageId && validPageIds.has(currentPageId) && valid[valid.length - 1] !== currentPageId) {
     valid.push(currentPageId);
   }
