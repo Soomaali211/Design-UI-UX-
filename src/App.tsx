@@ -38,7 +38,7 @@ import {
   createInitialUpdateState,
   detectRuntimePlatform,
 } from './utils/updateManager';
-import { getDefaultWorkspaceState, loadWorkspaceState, saveWorkspaceState } from './utils/workspaceState';
+import { getDefaultWorkspaceState, loadWorkspaceState, normalizeSelectionTarget, saveWorkspaceState } from './utils/workspaceState';
 
 export default function App() {
   const [history, dispatch] = useReducer(studioReducer, undefined, (): HistoryState => {
@@ -71,6 +71,19 @@ export default function App() {
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
   const isCodeProject = project.metadata.applicationType === 'code' || Boolean(project.codeProject);
   const isGisProject = project.metadata.applicationType === 'gis' || Boolean(project.gis);
+
+  // Undo/redo, page changes, and deleting the active selection clear selectedIds.
+  // Do not leave the Inspector pointing at a non-existent selected element.
+  useEffect(() => {
+    const selectionTarget = normalizeSelectionTarget(workspace.selectionTarget, history.selectedIds.length);
+    if (selectionTarget !== workspace.selectionTarget) {
+      setWorkspace((current) =>
+        current.selectionTarget === workspace.selectionTarget
+          ? { ...current, selectionTarget }
+          : current
+      );
+    }
+  }, [history.selectedIds.length, workspace.selectionTarget]);
 
   const refreshSavedProjects = useCallback(async () => {
     const list = await listProjectsPersistent();
