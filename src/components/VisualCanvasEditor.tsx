@@ -442,6 +442,8 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
       setIsPanning(false);
     }
     if (dragInfo.current) {
+      const beforeFrames = Array.from(dragInfo.current.origFrames.entries()).map(([id, frame]) => ({ id, frame }));
+      dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames });
       dragInfo.current = null;
       setGuides({ x: null, y: null });
     }
