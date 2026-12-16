@@ -203,7 +203,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 title={`${item.label} — ${item.desc}`}
-                className={`w-full rounded-lg px-2 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                className={`w-full min-h-[44px] rounded-lg px-2 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -261,7 +261,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
               type="button"
               onClick={() => onUpdateWorkspace({ leftOpen: false })}
               title="Close Left Panel"
-              className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
