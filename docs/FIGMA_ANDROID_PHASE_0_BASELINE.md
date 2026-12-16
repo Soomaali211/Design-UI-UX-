@@ -1,4 +1,4 @@
-# Phase 0 — Figma Desktop-Grade Android Baseline
+# Phase 0 — Android Workspace Baseline & Defect-Removal Plan
 
 Date: 2026-12-16
 Repository: `Soomaali211/Design-UI-UX-`
@@ -6,115 +6,84 @@ Baseline branch: `main`
 Baseline commit: `61cb5847c21ea5f3a469cb69c4727311b462767c`
 Work branch: `refactor/figma-android-phase-0`
 
-## Approved product direction
+## Confirmed product direction
 
-- Product: Forma Design Studio
-- Scope: UI design only
-- Target: Android APK only
-- UX direction: Full Figma Desktop-style editor capabilities adapted to Android
-- Data migration: preserve UI design projects only
-- Safety rule: do not delete or overwrite existing repository content, project data, signing configuration, or releases during Phase 0.
+- Product: Forma Design Studio.
+- Target: Android APK only.
+- UX direction: Figma Desktop-grade design workspace adapted for Android touch.
+- Continue from the existing implementation and the current PR; this is not a repository reset or a rewrite from zero.
+- Primary engineering objective: identify, correct, and remove defects and inconsistent behavior inherited from the previous system.
+- Keep working, verified functionality where it is sound; refactor or replace a component only when evidence shows it is the source of a defect or blocks the approved workspace.
+- Do not perform broad destructive cleanup or delete user project data as a shortcut to fixing defects.
 
-## Baseline verification
+## Verified repository and release baseline
 
-The GitHub repository is public and writable by the connected account. The default branch is `main`. The baseline commit is `61cb5847c21ea5f3a469cb69c4727311b462767c`.
+The default branch is `main`; the implementation branch is `refactor/figma-android-phase-0`, created from baseline commit `61cb5847c21ea5f3a469cb69c4727311b462767c`.
 
-The latest observed CI run for this commit completed successfully. Its workflow verifies dependency installation, synchronized versions, TypeScript, automated tests, Vite build, Electron bundle, and Android debug Gradle compilation.
+Existing Android identity:
+- App name: `Forma Design Studio`
+- Application ID: `com.formastudio.app`
+- Existing release tag: `v1.0.0`
+- Existing artifact: `FormaDesignStudio-v1.0.0.apk`
 
-The latest observed release workflow for this commit completed successfully. It validated version metadata, ran lint and tests, built Windows and Android artifacts, validated the persistent Android keystore secrets, assembled the Android release APK, verified its APK signature, and published release `v1.0.0`.
+Do not change the application ID or replace the signing key without explicit approval. Future releases should remain installable as updates where signing and Android version rules permit.
 
-Existing release:
-- Tag: `v1.0.0`
-- Android artifact: `FormaDesignStudio-v1.0.0.apk`
-- Android application ID: `com.formastudio.app`
-- Android version code: `1`
-- Capacitor app name: `Forma Design Studio`
+## Architecture observed at baseline
 
-Do not change the application ID or replace the signing key. Future APKs must remain eligible as in-place updates to the installed app.
+- React 19, TypeScript, Vite 8, Capacitor Android 9, IndexedDB, and Capacitor Filesystem.
+- Main editor surfaces: `StudioTopToolbar`, `LeftNavigationPanel`, `VisualCanvasEditor`, `PropertiesInspector`, and `BottomWorkspacePanel`.
+- Existing capabilities include pages, layers, components, assets, design system, wireframes, responsive preview, prototype, selection, move/resize, guides, grid snapping, and undo/redo.
+- Project persistence uses IndexedDB database `forma_design_studio_db`, localStorage cache/fallback, and Capacitor Filesystem paths under `FormaStudio/projects`.
+- Legacy Code Studio/GIS routes and related dependencies exist and require a reference/import audit before any removal.
+- The current editor uses DOM/CSS positioning and pointer interactions; any renderer replacement requires measured parity and Android WebView validation.
 
-## Current architecture observations
+## Defect-removal policy
 
-- React 19, TypeScript, Vite 8, Capacitor Android 9, IndexedDB, and Capacitor Filesystem are present.
-- The current editor uses DOM/CSS positioning and pointer interactions in `VisualCanvasEditor.tsx` and renders design elements through `CanvasElementRenderer.tsx`.
-- Existing workspace functionality includes pages, layers, components, assets, design system, wireframe, responsive preview, prototype, selection, move/resize, guides, grid snapping, and undo/redo.
-- `ProjectState` already has a design-oriented document shape: metadata, designSystem, pages, activePageId, reusableComponents, and approval. It also has optional GIS and code project fields.
-- Project persistence uses IndexedDB database `forma_design_studio_db`, localStorage fallback/cache, and Capacitor Filesystem paths under `FormaStudio/projects`.
-- `App.tsx` still routes to Code Studio and GIS Studio.
-- `package.json` still includes Electron, Express, Monaco, Leaflet, and code-runtime related dependencies/scripts.
-- `version.json` still describes a cross-platform product including GIS and live code workspace.
-- Current automated tests are concentrated in `tests/crossPlatform.test.ts`; they cover version/release checks, Electron security, and code bundling, but do not yet establish adequate coverage for vector editing, layout constraints, document migration, or Android touch gestures.
-- The current release workflow builds both Windows and Android. The approved target is Android APK only.
+The previous system's defects must be removed, not carried into the finished workspace. Work must be evidence-led:
 
-## Phase 0 scope and safeguards
+1. Reproduce each reported or discovered defect and record its affected component, conditions, and expected behavior.
+2. Identify the actual root cause; distinguish a defect from an intentional existing feature.
+3. Add a focused regression test before or alongside the fix.
+4. Fix the smallest responsible layer; avoid unrelated rewrites.
+5. Verify adjacent workflows so a fix does not introduce regressions.
+6. Remove obsolete or faulty code only after repository-wide references and runtime paths have been checked.
+7. Record unresolved issues explicitly rather than hiding them behind UI changes.
 
-Phase 0 is an audit and planning phase. No application source files, dependencies, project records, release assets, secrets, signing files, or `main` branch content are to be deleted or modified.
+Priority defect areas:
+- canvas coordinate, zoom, pan, selection, move and resize consistency;
+- layer ordering, hierarchy, visibility, lock and selection synchronization;
+- panel state, responsive breakpoints, safe areas, Android Back/Escape and keyboard behavior;
+- page navigation, prototype history, empty states and deleted-page references;
+- component insertion, reusable templates, assets and property inspector synchronization;
+- undo/redo transaction boundaries and autosave/persistence consistency;
+- touch target sizing, gesture conflicts, overflow and portrait/landscape behavior.
 
-A dedicated work branch has been created from the exact baseline commit:
-`refactor/figma-android-phase-0`
+## Data and repository safeguards
 
-Phase 0 additions on this branch are limited to baseline documentation, a pure read-only project classifier, and unit tests. No application routing, persistence, or project data has been changed.
+- Do not reset the repository or replace the working branch.
+- Do not silently delete, filter, overwrite, or migrate saved projects.
+- Do not change IndexedDB schema, project IDs, application ID, signing configuration, release assets, or `main` as part of defect fixes unless a separately reviewed change proves it necessary.
+- When a persistence defect requires a schema or migration change, first build copied fixtures, deterministic migration tests, and a verified backup/restore path.
+- Do not remove Code/GIS/Electron-related files or dependencies until a repository-wide import, build-script, workflow, and runtime reference audit proves they are unused and the removal is scoped to the Android-only product.
+- Keep PR #6 as the review boundary. No merge or APK publication without explicit approval.
 
-## UI-project migration policy
+## Quality gates
 
-The target application will preserve UI design projects, including their:
-- project metadata and names;
-- pages and page hierarchy;
-- canvas elements, geometry and z-order;
-- reusable components;
-- design-system values;
-- responsive overrides and page settings;
-- comments and approval metadata where supported.
-
-Projects identified as GIS-only or code-only are outside the target product scope. However, they must not be silently deleted during migration. Before any filtering or removal is implemented:
-1. classify records using explicit project metadata and payload structure;
-2. create a complete, restorable backup/export of the original project store;
-3. provide a migration report with counts of UI, GIS, code, mixed, and unclassified projects;
-4. preserve mixed projects' UI design portions where safely separable;
-5. quarantine or leave unsupported records untouched until the owner explicitly confirms the migration result;
-6. test migration on copied fixtures before running it against user data.
-
-The current optional fields `gis` and `codeProject` are not sufficient on their own to safely classify every legacy record. Classification must also inspect `metadata.applicationType` and validate the presence and integrity of UI pages. A pure read-only classifier now exists at `src/utils/projectClassification.ts`, with focused tests at `tests/projectClassification.test.ts`. It distinguishes pure UI, GIS, code, mixed, and unclassified records. Mixed records containing UI data are flagged for manual migration review; they are not considered pure UI projects and are never modified by the classifier.
-
-## Proposed repository change plan
-
-### Workstream A — Android-only product boundary
-- Keep React/Vite/TypeScript and Capacitor Android as the product runtime.
-- Remove Code Studio and GIS Studio from the user-facing application flow only after the UI-only route is verified.
-- Remove Electron, Windows packaging, server runtime, GIS, and code-editor dependencies only after a repository-wide import/reference audit proves they are unused by the retained UI design product.
-- Convert CI and release workflows to Android-focused checks and signed APK publishing.
-- Preserve `com.formastudio.app`, the existing signing key, version synchronization, and GitHub release history.
-
-### Workstream B — Figma-style editor shell
-- Rework the workspace into a desktop-grade editor model: top command bar, left navigation/tools, central infinite canvas, right properties inspector, and contextual panels.
-- On Android, adapt the desktop editor through responsive/collapsible panels, floating controls, sheets, touch-friendly targets, and portrait/landscape layouts.
-- Keep the canvas central and maximize its available area.
-
-### Workstream C — Design engine
-- Introduce a renderer/engine abstraction before replacing the current DOM renderer.
-- Evaluate a canvas/vector renderer (Konva as an initial candidate) against SVG/DOM text-editing needs and Android WebView performance.
-- Separate document model, renderer, viewport, selection, transforms, snapping, layout, text editing, assets, and history.
-- Implement geometry and rendering parity before migrating all existing tools.
-
-### Workstream D — Document and persistence safety
-- Version the document schema and add deterministic migrations.
-- Preserve current IndexedDB and Capacitor storage compatibility during transition.
-- Store large assets separately as blobs with stable references.
-- Add autosave status, crash recovery, import/export validation, and backup/restore.
-- Replace full-document history snapshots with command/transaction history only after parity tests.
-
-### Workstream E — Quality gates
-Each phase must pass:
+For each meaningful change:
 - TypeScript typecheck;
-- unit tests;
-- Vite production build;
+- focused regression tests and full unit suite;
+- production web build;
 - Capacitor Android sync;
-- Android debug APK build;
-- migration tests against copied legacy fixtures;
-- manual Android touch tests on real devices;
-- signed release APK verification before publication.
+- Android debug APK compilation;
+- review of changed files and adjacent workflows.
 
-## Phase exit criteria
+Before release:
+- signed APK verification;
+- real-device Android portrait/landscape, touch, keyboard, Back navigation, and persistence checks;
+- explicit user approval.
 
-Phase 0 is complete when the baseline commit, latest successful CI/release evidence, current architecture, data classification rules, protected Android identity/signing constraints, and non-destructive implementation branch are documented.
+## Current verified checkpoint
 
-The classifier foundation is implemented on the work branch but has not yet been executed in CI. No migration, filtering, deletion, or persistence change has been run. Before Phase 1 workspace implementation, obtain representative UI project fixtures and agree the desktop-style editor shell specification. Before any migration execution, export and verify a complete backup of the original store.
+Commit `ad60028ae9d88fb0f2656f9d1a0aebe63977e198` on PR #6 has a successful CI run (`49892138145`): TypeScript typecheck, unit tests, web/Electron bundle, Capacitor sync, and Android debug APK compilation all passed.
+
+This confirms automated build health for that commit; it does not replace real-device testing. PR #6 remains Draft and unmerged. The current work should continue from this checkpoint with targeted defect removal and regression coverage.
