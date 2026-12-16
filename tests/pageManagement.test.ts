@@ -108,3 +108,25 @@ test('page links can be toggled on and off but cannot link to the same page', ()
   const selfLink = studioReducer(withTarget, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: from.id });
   assert.equal(selfLink, withTarget);
 });
+
+
+test('undo and redo retain the selected page when switching between existing pages', () => {
+  const state = createState();
+  const target = state.present.pages.find((page) => page.id !== state.present.activePageId)!;
+  const edited = studioReducer(state, { type: 'UPDATE_METADATA', patch: { name: 'Edited Project' } });
+  const switched = studioReducer(edited, { type: 'SET_ACTIVE_PAGE', pageId: target.id });
+
+  const undone = studioReducer(switched, { type: 'UNDO' });
+  assert.equal(undone.present.activePageId, target.id);
+  assert.equal(undone.present.metadata.name, state.present.metadata.name);
+
+  const redone = studioReducer(undone, { type: 'REDO' });
+  assert.equal(redone.present.activePageId, target.id);
+  assert.equal(redone.present.metadata.name, 'Edited Project');
+});
+
+test('switching to an unknown page is a no-op', () => {
+  const state = createState();
+  const next = studioReducer(state, { type: 'SET_ACTIVE_PAGE', pageId: 'missing-page' });
+  assert.equal(next, state);
+});
