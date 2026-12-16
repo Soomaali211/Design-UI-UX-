@@ -60,13 +60,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const [imgError, setImgError] = useState(false);
-  const [lastImgUrl, setLastImgUrl] = useState<string | undefined>(element.content.imageUrl);
-
-  if (element.content.imageUrl !== lastImgUrl) {
-    setLastImgUrl(element.content.imageUrl);
-    if (imgError) setImgError(false);
-  }
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const isDark = designSystem.themeMode === 'dark' || designSystem.visualStyles.includes('dark_ui');
   const isGlass = designSystem.visualStyles.includes('glassmorphism');
@@ -596,7 +590,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   }
 
   if (element.type === 'image') {
-    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && !imgError;
+    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && failedImageUrl !== element.content.imageUrl;
     return (
       <div
         style={{
@@ -614,7 +608,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             src={element.content.imageUrl}
             alt={element.content.title || 'Canvas media frame'}
             referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
+            onError={() => setFailedImageUrl(element.content.imageUrl || null)}
             className="w-full h-full block"
             style={{
               objectFit: element.appearance.objectFit,
