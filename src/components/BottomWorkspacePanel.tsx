@@ -116,7 +116,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
       {/* Dock Header Bar */}
       <div className="h-9 px-3 flex items-center justify-between gap-2 bg-slate-50 border-b border-slate-200/80">
         <div className="flex items-center gap-1 overflow-x-auto studio-scroll">
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => handleTabClick('pages')}
             className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
@@ -129,7 +129,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
             <span>Pages ({project.pages.length})</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => handleTabClick('wireframes')}
             className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
@@ -142,7 +142,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
             <span>Wireframes ({activePage.elements.length})</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => handleTabClick('user_flow')}
             className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
@@ -157,7 +157,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ bottomFullscreen: workspace.bottomTab })}
             title={`Fullscreen ${workspace.bottomTab.replace('_', ' ')}`}
@@ -167,7 +167,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
             <span className="hidden sm:inline">Fullscreen</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
             className="min-h-[44px] min-w-[44px] px-2 py-0.5 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
@@ -206,7 +206,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   <span className="ml-2 font-normal text-slate-500">Click any screen to open it in Canvas</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => dispatch({ type: 'ADD_PAGE', name: `Screen ${project.pages.length + 1}` })}
                     className="min-h-[44px] px-3 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
@@ -260,7 +260,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                         )}
 
                         <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                          <button
+                          <button data-touch-target
                             type="button"
                             disabled={idx === 0}
                             onClick={() => dispatch({ type: 'REORDER_PAGE_LIST', fromIndex: idx, toIndex: idx - 1 })}
@@ -269,7 +269,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             disabled={idx === sortedPages.length - 1}
                             onClick={() => dispatch({ type: 'REORDER_PAGE_LIST', fromIndex: idx, toIndex: idx + 1 })}
@@ -278,7 +278,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={() => {
                               setRenamingId(pg.id);
@@ -289,7 +289,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                           >
                             <Edit3 className="w-3 h-3" />
                           </button>
-                          <button
+                          <button data-touch-target
                             type="button"
                             onClick={() => dispatch({ type: 'DUPLICATE_PAGE', pageId: pg.id })}
                             title="Duplicate page"
@@ -298,7 +298,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             <CopyPlus className="w-3 h-3" />
                           </button>
                           {project.pages.length > 1 && (
-                            <button
+                            <button data-touch-target
                               type="button"
                               onClick={() => dispatch({ type: 'DELETE_PAGE', pageId: pg.id })}
                               title="Delete page"
@@ -327,7 +327,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   Wireframes · {activePage.name}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() =>
                       onUpdateWorkspace({
@@ -343,7 +343,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   >
                     {workspace.canvasMode === 'wireframe' ? 'Switch Canvas to Visual Look' : 'View Wireframe on Canvas'}
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
                     className="min-h-[44px] px-3 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
@@ -364,7 +364,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                       { id: 'blank', label: 'Blank' },
                     ] as const
                   ).map((tpl) => (
-                    <button
+                    <button data-touch-target
                       key={tpl.id}
                       type="button"
                       onClick={() =>
@@ -407,7 +407,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-0.5 shrink-0">
-                            <button
+                            <button data-touch-target
                               type="button"
                               disabled={idx === 0}
                               onClick={(e) => {
@@ -423,7 +423,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
-                            <button
+                            <button data-touch-target
                               type="button"
                               disabled={idx === orderedWireframeElements.length - 1}
                               onClick={(e) => {
@@ -462,7 +462,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => setLinkSourceId((v) => (v ? null : activePage.id))}
                     className={`px-2.5 py-1 rounded border text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
@@ -474,7 +474,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                     <Link2 className="w-3 h-3" />
                     <span>{linkSourceId ? 'Cancel Link' : 'Connect Screens'}</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onUpdateWorkspace({ bottomFullscreen: 'user_flow' })}
                     className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
@@ -495,7 +495,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                   return (
                     <React.Fragment key={pg.id}>
                       {idx > 0 && <ArrowRight className="w-4 h-4 text-blue-500 shrink-0" />}
-                      <button
+                      <button data-touch-target
                         type="button"
                         onClick={() => {
                           if (linkSourceId) {
