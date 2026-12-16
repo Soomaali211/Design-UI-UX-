@@ -120,7 +120,7 @@ Do not treat a passing build as proof of correct touch behavior; real Android de
 - Do not silently delete or migrate project records.
 - Keep application ID `com.formastudio.app` and existing signing identity stable.
 - Audit all imports and runtime references before removing legacy modules or dependencies.
-- Keep PR #6 Draft and unmerged until explicitly approved.
+- PR #6 was explicitly approved and merged into `main` on 2026-12-16. Continue follow-up work on a new branch and submit a new pull request for review.
 - Do not publish a release APK without explicit approval.
 
 ## Acceptance criteria
