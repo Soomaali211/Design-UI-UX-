@@ -233,8 +233,19 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     };
   }, [dispatch, selectedIds, workspace.zoom, workspace.leftOpen, workspace.rightOpen, workspace.bottomOpen, workspaceLayout.mode]);
 
+  const captureCanvasPointer = (e: React.PointerEvent) => {
+    const viewport = viewportRef.current;
+    if (!viewport || !e.isPrimary) return;
+    try {
+      viewport.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture may be unavailable after the browser cancels a gesture.
+    }
+  };
+
   const startMove = (e: React.PointerEvent, el: CanvasElement) => {
     if (workspace.activeTool === 'pan' || spacePressed) return;
+    captureCanvasPointer(e);
     e.stopPropagation();
     const shift = e.shiftKey;
 
@@ -270,8 +281,9 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   };
 
   const startResize = (e: React.PointerEvent, el: CanvasElement, handle: string) => {
-    e.stopPropagation();
     if (el.locked) return;
+    captureCanvasPointer(e);
+    e.stopPropagation();
     const origFrames = new Map<string, CanvasElement['frame']>();
     origFrames.set(el.id, { ...el.frame });
     dragInfo.current = {
@@ -286,6 +298,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
 
   const onViewportPointerDown = (e: React.PointerEvent) => {
     if (workspace.activeTool === 'pan' || spacePressed || e.button === 1) {
+      captureCanvasPointer(e);
       e.preventDefault();
       setIsPanning(true);
       panStartRef.current = {
@@ -695,14 +708,14 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                 onPointerDown={onViewportPointerDown}
                 onPointerMove={onCanvasPointerMove}
                 onPointerUp={onCanvasPointerUp}
-                onPointerLeave={onCanvasPointerUp}
+                onPointerCancel={onCanvasPointerUp}
                 onClick={() => {
                   if (workspace.activeTool === 'select' || workspace.activeTool === 'move') {
                     dispatch({ type: 'CLEAR_SELECTION' });
                     onUpdateWorkspace({ selectionTarget: 'canvas' });
                   }
                 }}
-                className={`flex-1 overflow-auto canvas-dot-grid p-5 lg:p-7 min-h-0 relative ${viewportCursorClass}`}
+                className={`flex-1 overflow-auto canvas-dot-grid p-5 lg:p-7 min-h-0 relative ${viewportCursorClass} ${workspace.activeTool === 'pan' || spacePressed ? 'touch-none' : ''}`}
               >
                 <div
                   style={{
@@ -871,7 +884,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                     height: el.frame.height,
                                     zIndex: el.zIndex,
                                   }}
-                                  className={`absolute group ${
+                                  className={`absolute group touch-none select-none ${
                                     workspace.activeTool === 'pan' || spacePressed
                                       ? 'cursor-grab'
                                       : el.locked
@@ -911,7 +924,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                             key={dir}
                                             onPointerDown={(e) => startResize(e, el, dir)}
                                             style={posStyle}
-                                            className="absolute w-2.5 h-2.5 bg-white border-2 border-blue-600 rounded-xs z-30"
+                                            className="absolute w-2.5 h-2.5 touch-none bg-white border-2 border-blue-600 rounded-xs z-30"
                                           />
                                         );
                                       })}
