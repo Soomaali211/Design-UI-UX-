@@ -380,7 +380,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   // 2. CANVAS / DESIGN SYSTEM INSPECTOR (when nothing is selected)
   if (selectedElements.length === 0) {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -578,7 +581,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   if (selectedElements.length > 1) {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -765,7 +771,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     : 'Container';
 
   return (
-    <aside style={{ width: panelWidth }} className={wrapperClass}>
+    <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
       {ResizeHandle}
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
