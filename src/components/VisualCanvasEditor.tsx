@@ -32,6 +32,7 @@ import { ResponsiveEditorView } from './ResponsiveEditorView';
 import { SitemapBuilderView } from './SitemapBuilderView';
 import { StudioTopToolbar } from './StudioTopToolbar';
 import { WireframeDesignerView } from './WireframeDesignerView';
+import { resolveWorkspaceLayout } from '../utils/workspaceLayout';
 
 interface VisualCanvasEditorProps {
   project: ProjectState;
@@ -85,11 +86,20 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   onOpenHandoff,
   onOpenSettings,
 }) => {
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1280 : window.innerWidth);
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [draftComment, setDraftComment] = useState<{ x: number; y: number; text: string } | null>(null);
   const [openCommentId, setOpenCommentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', updateViewportWidth);
+    return () => window.removeEventListener('resize', updateViewportWidth);
+  }, []);
+
+  const workspaceLayout = resolveWorkspaceLayout(viewportWidth);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
@@ -501,9 +511,13 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
       />
 
       {/* MIDDLE WORKSPACE ROW: Left Nav + Center Canvas + Bottom Panel + Right Inspector */}
-      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+      <div
+        data-layout-mode={workspaceLayout.mode}
+        className="flex-1 flex min-h-0 overflow-hidden relative"
+      >
         {/* 2. LEFT NAVIGATION PANEL */}
         <LeftNavigationPanel
+          presentation={workspaceLayout.leftPanel}
           project={project}
           activePage={activePage}
           selectedElements={selectedElements}
@@ -1018,6 +1032,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
 
           {/* 5. BOTTOM WORKSPACE PANEL */}
           <BottomWorkspacePanel
+            presentation={workspaceLayout.bottomPanel}
             project={project}
             activePage={activePage}
             selectedIds={selectedIds}
@@ -1030,6 +1045,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         {/* 4. RIGHT PROPERTIES INSPECTOR */}
         {workspace.rightOpen && (
           <PropertiesInspector
+            presentation={workspaceLayout.rightPanel}
             selectedElements={selectedElements}
             selectionTarget={workspace.selectionTarget}
             activePage={activePage}
