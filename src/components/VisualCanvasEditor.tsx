@@ -1039,24 +1039,54 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                       {['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((dir) => {
                                         const posStyle: React.CSSProperties = {
                                           top: dir.includes('n')
-                                            ? -4
+                                            ? -22
                                             : dir.includes('s')
-                                            ? 'calc(100% - 4px)'
-                                            : 'calc(50% - 4px)',
+                                            ? 'calc(100% - 22px)'
+                                            : 'calc(50% - 22px)',
                                           left: dir.includes('w')
-                                            ? -4
+                                            ? -22
                                             : dir.includes('e')
-                                            ? 'calc(100% - 4px)'
-                                            : 'calc(50% - 4px)',
+                                            ? 'calc(100% - 22px)'
+                                            : 'calc(50% - 22px)',
                                           cursor: `${dir}-resize`,
                                         };
                                         return (
-                                          <div
+                                          <button
                                             key={dir}
+                                            type="button"
+                                            aria-label={`Resize ${el.name} from ${dir.toUpperCase()} handle`}
+                                            title={`Resize ${dir.toUpperCase()}`}
                                             onPointerDown={(e) => startResize(e, el, dir)}
+                                            onClick={(e) => e.stopPropagation()}
+                                            onKeyDown={(e) => {
+                                              const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+                                              const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+                                              if ((!horizontal && !vertical) || (horizontal && !dir.includes('e') && !dir.includes('w')) || (vertical && !dir.includes('n') && !dir.includes('s'))) return;
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              const step = e.shiftKey ? 1 : 8;
+                                              const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? step : -step;
+                                              const frame = { ...el.frame };
+                                              if (horizontal && dir.includes('e')) frame.width = Math.max(48, frame.width + delta);
+                                              if (horizontal && dir.includes('w')) {
+                                                const nextWidth = Math.max(48, frame.width - delta);
+                                                frame.x += frame.width - nextWidth;
+                                                frame.width = nextWidth;
+                                              }
+                                              if (vertical && dir.includes('s')) frame.height = Math.max(32, frame.height + delta);
+                                              if (vertical && dir.includes('n')) {
+                                                const nextHeight = Math.max(32, frame.height - delta);
+                                                frame.y += frame.height - nextHeight;
+                                                frame.height = nextHeight;
+                                              }
+                                              dispatch({ type: 'UPDATE_ELEMENT_FRAME', id: el.id, frame, skipHistory: true });
+                                              dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames: [{ id: el.id, frame: el.frame }] });
+                                            }}
                                             style={posStyle}
-                                            className="absolute w-2.5 h-2.5 touch-none bg-white border-2 border-blue-600 rounded-xs z-30"
-                                          />
+                                            className="absolute w-11 h-11 touch-none bg-transparent border-0 p-0 z-30 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-full"
+                                          >
+                                            <span aria-hidden="true" className="w-2.5 h-2.5 bg-white border-2 border-blue-600 rounded-xs" />
+                                          </button>
                                         );
                                       })}
                                     </>
