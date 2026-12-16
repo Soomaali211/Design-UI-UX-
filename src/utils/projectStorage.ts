@@ -291,7 +291,14 @@ export async function listProjectsPersistent(): Promise<SavedProjectSummary[]> {
           const parsed = JSON.parse(file.data) as ProjectState;
           if (parsed?.metadata?.id) {
             nativeSummaries.push(summarizeProject(parsed));
-            await idbPutProject(parsed);
+            const existing = await idbGetProject(parsed.metadata.id);
+            const newest = selectNewestProject(
+              [existing, parsed].filter((project): project is ProjectState => Boolean(project)),
+              parsed.metadata.id
+            );
+            if (newest && newest !== existing) {
+              await idbPutProject(newest);
+            }
           }
         } catch {
           // Skip a corrupt/unreadable file without hiding other saved projects.
