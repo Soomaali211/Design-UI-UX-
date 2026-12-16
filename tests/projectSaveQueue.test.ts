@@ -10,10 +10,12 @@ function deferred() {
 
 test('saves for the same project run in request order', async () => {
   const firstGate = deferred();
+  const firstStarted = deferred();
   const started: string[] = [];
 
   const first = serializeProjectSave('project-a', async () => {
     started.push('first-start');
+    firstStarted.resolve();
     await firstGate.promise;
     started.push('first-end');
   });
@@ -21,7 +23,7 @@ test('saves for the same project run in request order', async () => {
     started.push('second-start');
   });
 
-  await Promise.resolve();
+  await firstStarted.promise;
   assert.deepEqual(started, ['first-start']);
   firstGate.resolve();
   await Promise.all([first, second]);
@@ -31,12 +33,16 @@ test('saves for the same project run in request order', async () => {
 
 test('different projects can save independently', async () => {
   const gate = deferred();
+  const firstStarted = deferred();
   const started: string[] = [];
 
   const blocked = serializeProjectSave('project-a', async () => {
     started.push('a-start');
+    firstStarted.resolve();
     await gate.promise;
   });
+  await firstStarted.promise;
+
   const independent = serializeProjectSave('project-b', async () => {
     started.push('b-start');
   });
