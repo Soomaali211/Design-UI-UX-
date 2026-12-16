@@ -54,7 +54,7 @@ export function loadInitialProject(): ProjectState {
   return def;
 }
 
-export function saveProjectToStorage(project: ProjectState): void {
+export function saveProjectToStorage(project: ProjectState): boolean {
   try {
     const stamped: ProjectState = {
       ...project,
@@ -76,8 +76,10 @@ export function saveProjectToStorage(project: ProjectState): void {
       approvalStatus: stamped.approval.status,
     };
     localStorage.setItem(PROJECTS_INDEX_KEY, JSON.stringify([summary, ...list]));
+    return true;
   } catch {
-    // Ignore storage quota issues
+    // Report failure so another durable storage backend can be used.
+    return false;
   }
 }
 
@@ -156,6 +158,7 @@ export type StudioAction =
   | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; overrides?: Partial<CanvasElement> }
   | { type: 'UPDATE_ELEMENTS'; ids: string[]; updater: (el: CanvasElement) => CanvasElement; skipHistory?: boolean }
   | { type: 'UPDATE_ELEMENT_FRAME'; id: string; frame: Partial<CanvasElement['frame']>; skipHistory?: boolean }
+  | { type: 'COMMIT_ELEMENT_FRAME_EDIT'; beforeFrames: Array<{ id: string; frame: CanvasElement['frame'] }> }
   | { type: 'UPDATE_RESPONSIVE_OVERRIDE'; id: string; breakpoint: Exclude<BreakpointMode, 'desktop'>; patch: Partial<CanvasElement['frame'] & CanvasElement['layout'] & CanvasElement['appearance']> }
   | { type: 'DELETE_SELECTED' }
   | { type: 'DUPLICATE_SELECTED' }
@@ -432,12 +435,25 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory(state, { ...present, designSystem: nextDs, pages: nextPages });
     }
 
-    case 'SET_ACTIVE_PAGE':
+    case 'SET_ACTIVE_PAGE': {
+      if (!present.pages.some((page) => page.id === action.pageId)) return state;
+      if (present.activePageId === action.pageId && state.selectedIds.length === 0) return state;
+
+      // Page selection is view state, not a document edit. Keep undo/redo snapshots
+      // aligned with the selected page wherever that page exists in each snapshot.
+      const alignSnapshotPage = (snapshot: ProjectState): ProjectState =>
+        snapshot.pages.some((page) => page.id === action.pageId)
+          ? { ...snapshot, activePageId: action.pageId }
+          : snapshot;
+
       return {
         ...state,
+        past: state.past.map(alignSnapshotPage),
         present: { ...present, activePageId: action.pageId },
+        future: state.future.map(alignSnapshotPage),
         selectedIds: [],
       };
+    }
 
     case 'ADD_PAGE': {
       const idx = present.pages.length;
@@ -541,23 +557,28 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'REORDER_PAGE_ELEMENTS': {
-      const nextPages = present.pages.map((p) => {
-        if (p.id !== action.pageId) return p;
-        const list = [...p.elements];
-        if (action.fromIndex < 0 || action.toIndex < 0 || action.fromIndex >= list.length || action.toIndex >= list.length) {
-          return p;
-        }
-        const [moved] = list.splice(action.fromIndex, 1);
-        list.splice(action.toIndex, 0, moved);
-        // Reflow Y positions cleanly in wireframe order
-        let curY = 20;
-        const reflowed = list.map((el, idx) => {
-          const updated = { ...el, zIndex: idx + 1, frame: { ...el.frame, y: curY } };
-          curY += el.frame.height + 16;
-          return updated;
-        });
-        return { ...p, elements: reflowed };
-      });
+      const page = present.pages.find((p) => p.id === action.pageId);
+      if (!page) return state;
+
+      // The Wireframes list is ordered by z-index, not the persisted array order.
+      // Reordering must never move canvas frames: it changes stacking order only.
+      const ordered = [...page.elements].sort((a, b) => a.zIndex - b.zIndex);
+      if (
+        action.fromIndex < 0 ||
+        action.toIndex < 0 ||
+        action.fromIndex >= ordered.length ||
+        action.toIndex >= ordered.length ||
+        action.fromIndex === action.toIndex
+      ) {
+        return state;
+      }
+
+      const [moved] = ordered.splice(action.fromIndex, 1);
+      ordered.splice(action.toIndex, 0, moved);
+      const reindexed = ordered.map((el, index) => ({ ...el, zIndex: index + 1 }));
+      const nextPages = present.pages.map((p) =>
+        p.id === action.pageId ? { ...p, elements: reindexed } : p
+      );
       return pushHistory(state, { ...present, pages: nextPages });
     }
 
@@ -574,7 +595,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           ...action.overrides,
           frame: {
             x: action.x ?? action.overrides?.frame?.x ?? (orientation === 'portrait' ? 20 : 24),
-            y: action.y ?? action.overrides?.frame?.y ?? Math.min(bottomY, 1200),
+            y: action.y ?? action.overrides?.frame?.y ?? bottomY,
             width: action.overrides?.frame?.width ?? Math.min(defaultEl.frame.width, maxArtboardW),
             height: action.overrides?.frame?.height ?? defaultEl.frame.height,
           },
@@ -604,6 +625,24 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         return { ...state, present: nextProject };
       }
       return pushHistory(state, nextProject);
+    }
+
+    case 'COMMIT_ELEMENT_FRAME_EDIT': {
+      if (action.beforeFrames.length === 0) return state;
+      const beforeById = new Map(action.beforeFrames.map(({ id, frame }) => [id, frame]));
+      const page = getActivePage(present);
+      const changed = page.elements.some((el) => {
+        const before = beforeById.get(el.id);
+        return before && (before.x !== el.frame.x || before.y !== el.frame.y || before.width !== el.frame.width || before.height !== el.frame.height);
+      });
+      if (!changed) return state;
+      const previousPresent = mutateActivePageElements(present, (els) =>
+        els.map((el) => {
+          const before = beforeById.get(el.id);
+          return before ? { ...el, frame: { ...before } } : el;
+        })
+      );
+      return pushHistory({ ...state, present: previousPresent }, present);
     }
 
     case 'UPDATE_RESPONSIVE_OVERRIDE': {
@@ -692,10 +731,15 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const selected = page.elements.filter((el) => state.selectedIds.includes(el.id) && !el.locked);
       if (selected.length === 0) return state;
 
-      // Single selection aligns relative to 1120px artboard; multi aligns to selection bounding box
+      // A single selection aligns to the active artboard; multi-selection aligns to its own bounds.
+      const artboardWidth = present.metadata.orientation === 'portrait' ? 480 : 1120;
+      const artboardHeight = Math.max(
+        present.metadata.orientation === 'portrait' ? 860 : 920,
+        page.elements.reduce((max, el) => Math.max(max, el.frame.y + el.frame.height + 120), 820)
+      );
       const bounds =
         selected.length === 1
-          ? { minX: 24, maxX: 1096, minY: 20, maxY: 960 }
+          ? { minX: 24, maxX: artboardWidth - 24, minY: 20, maxY: artboardHeight - 20 }
           : {
               minX: Math.min(...selected.map((s) => s.frame.x)),
               maxX: Math.max(...selected.map((s) => s.frame.x + s.frame.width)),
@@ -888,7 +932,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         ...JSON.parse(JSON.stringify(comp.template)),
         id: uid('el'),
         zIndex: maxZ + 1,
-        frame: { ...comp.template.frame, y: Math.min(bottomY, 1200) },
+        frame: { ...comp.template.frame, y: bottomY },
       };
       const nextProject = mutateActivePageElements(present, (els) => [...els, instance]);
       return pushHistory(state, nextProject, [instance.id]);

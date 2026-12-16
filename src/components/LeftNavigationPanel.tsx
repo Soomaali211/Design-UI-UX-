@@ -52,10 +52,13 @@ import {
 } from '../types/studio';
 import { DESIGN_SYSTEM_PRESETS, ELEMENT_PALETTE } from '../utils/defaults';
 import { StudioAction } from '../utils/studioReducer';
+import { PanelPresentation } from '../utils/workspaceLayout';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
 
 interface LeftNavigationPanelProps {
+  presentation: PanelPresentation;
   project: ProjectState;
   activePage: SitemapPage;
   selectedElements: CanvasElement[];
@@ -132,6 +135,7 @@ const FONT_LIST: FontFamilyOption[] = [
 ];
 
 export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
+  presentation,
   project,
   activePage,
   selectedElements,
@@ -173,12 +177,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
       const next = Math.max(216, Math.min(380, origWidth + (ev.clientX - startX)));
       onUpdateWorkspace({ leftWidth: next });
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    bindCancelablePointerSession(window, onMove, () => onUpdateWorkspace({ leftWidth: origWidth }));
   };
 
   return (
@@ -200,7 +199,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 title={`${item.label} — ${item.desc}`}
-                className={`w-full rounded-lg px-2 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                className={`w-full min-h-[44px] rounded-lg px-2 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -220,7 +219,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
             title={workspace.leftOpen ? 'Collapse navigation to icons' : 'Expand navigation'}
-            className="w-full rounded-lg px-2 py-1.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white flex items-center gap-2 cursor-pointer"
+            className="w-full min-h-[44px] min-w-[44px] rounded-lg px-2 py-2 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white flex items-center gap-2 cursor-pointer"
           >
             <PanelLeftClose className="w-3.5 h-3.5 shrink-0" />
             {workspace.leftOpen && <span className="truncate">Collapse</span>}
@@ -231,8 +230,19 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
       {/* Expandable + Resizable Contextual Drawer */}
       {workspace.leftOpen && (
         <aside
-          style={{ width: workspace.leftWidth }}
-          className="fixed md:relative left-12 sm:left-[138px] md:left-0 top-20 md:top-0 bottom-0 md:bottom-auto h-[calc(100vh-5rem)] md:h-full bg-white border-r border-slate-200 flex flex-col shrink-0 shadow-xl md:shadow-none z-40"
+          style={{
+            width: presentation === 'sheet'
+              ? Math.min(workspace.leftWidth, Math.max(280, window.innerWidth * 0.86))
+              : workspace.leftWidth,
+            ...(presentation !== 'docked'
+              ? { left: presentation === 'overlay' || window.innerWidth >= 640 ? 138 : 48 }
+              : {}),
+          }}
+          className={`bg-white border-r border-slate-200 flex flex-col shrink-0 ${
+            presentation === 'docked'
+              ? 'relative h-full shadow-none z-30'
+              : 'absolute top-0 bottom-0 h-full shadow-2xl z-50'
+          }`}
         >
           {/* Drawer Header */}
           <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -248,7 +258,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
               type="button"
               onClick={() => onUpdateWorkspace({ leftOpen: false })}
               title="Close Left Panel"
-              className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -382,20 +392,27 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     return (
                       <div
                         key={el.id}
-                        onClick={(e) => {
-                          dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id], append: e.shiftKey });
-                          onUpdateWorkspace({ selectionTarget: 'element' });
-                        }}
-                        className={`px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
-                          sel ? 'border-blue-600 bg-blue-50/70' : 'border-slate-200 bg-white hover:bg-slate-50'
+                        role="group"
+                        aria-label={`Layer actions for ${el.name}`}
+                        className={`px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-1.5 ${
+                          sel ? 'border-blue-600 bg-blue-50/70' : 'border-slate-200 bg-white'
                         }`}
                       >
-                        <div className="min-w-0">
+                        <button
+                          type="button"
+                          aria-pressed={sel}
+                          aria-label={`Select layer ${el.name}`}
+                          onClick={(e) => {
+                            dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id], append: e.shiftKey });
+                            onUpdateWorkspace({ selectionTarget: 'element' });
+                          }}
+                          className="min-w-0 min-h-[44px] flex-1 flex flex-col justify-center text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
                           <div className="font-medium text-slate-900 truncate">{el.name}</div>
                           <div className="text-[10px] font-mono text-slate-400 tabular-nums">
                             {el.type} · z:{el.zIndex}
                           </div>
-                        </div>
+                        </button>
                         <div className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
@@ -404,7 +421,8 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'forward' });
                             }}
                             title="Bring forward"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            aria-label={`Bring ${el.name} forward`}
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
@@ -415,7 +433,8 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'backward' });
                             }}
                             title="Send backward"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            aria-label={`Send ${el.name} backward`}
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
@@ -430,7 +449,8 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Toggle visibility"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            aria-label={`${el.visible ? 'Hide' : 'Show'} ${el.name}`}
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-amber-600" />}
                           </button>
@@ -445,7 +465,8 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Lock / Unlock"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            aria-label={`${el.locked ? 'Unlock' : 'Lock'} ${el.name}`}
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.locked ? <Lock className="w-3 h-3 text-amber-600" /> : <Unlock className="w-3 h-3" />}
                           </button>
@@ -499,7 +520,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData('application/forma-element', item.type)}
                             onClick={() => dispatch({ type: 'ADD_ELEMENT', elementType: item.type })}
-                            className="p-2 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-grab active:cursor-grabbing"
+                            className="min-h-[44px] p-2 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-grab active:cursor-grabbing"
                           >
                             {item.label}
                           </button>
@@ -524,7 +545,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           setCompNameError(null);
                           setShowSaveComp((v) => !v);
                         }}
-                        className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                        className="min-h-[44px] px-2 text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
                       >
                         <BookmarkPlus className="w-3 h-3" />
                         <span>Save</span>
@@ -582,14 +603,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => dispatch({ type: 'INSERT_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold"
+                          className="min-h-[44px] min-w-[64px] px-3 py-2 rounded bg-slate-900 text-white text-[10px] font-semibold"
                         >
                           Insert
                         </button>
                         <button
                           type="button"
                           onClick={() => dispatch({ type: 'DELETE_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="p-1 text-slate-400 hover:text-red-600"
+                          className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-red-600"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

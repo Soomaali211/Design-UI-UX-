@@ -60,13 +60,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const [imgError, setImgError] = useState(false);
-  const [lastImgUrl, setLastImgUrl] = useState<string | undefined>(element.content.imageUrl);
-
-  if (element.content.imageUrl !== lastImgUrl) {
-    setLastImgUrl(element.content.imageUrl);
-    if (imgError) setImgError(false);
-  }
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const isDark = designSystem.themeMode === 'dark' || designSystem.visualStyles.includes('dark_ui');
   const isGlass = designSystem.visualStyles.includes('glassmorphism');
@@ -204,7 +198,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
               key={pg.id}
               type="button"
               onClick={() => mode === 'prototype' && onNavigatePage?.(pg.id)}
-              className="hover:opacity-75 transition-opacity whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] px-2 hover:opacity-75 transition-opacity whitespace-nowrap cursor-pointer"
               style={{ color: element.appearance.textColor }}
             >
               {pg.name}
@@ -215,7 +209,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
         <button
           type="button"
           onClick={triggerInteractiveAction}
-          className="px-3.5 py-1.5 text-xs font-semibold text-white shrink-0 cursor-pointer"
+          className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold text-white shrink-0 cursor-pointer"
           style={{ background: designSystem.primaryColor, borderRadius: Math.max(6, designSystem.radius * 0.75) }}
         >
           {element.content.buttonText || 'Get Started'}
@@ -234,7 +228,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
               key={pg.id}
               type="button"
               onClick={() => mode === 'prototype' && onNavigatePage?.(pg.id)}
-              className="w-full text-left px-3 py-2 text-xs font-medium transition-colors cursor-pointer"
+              className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium transition-colors cursor-pointer"
               style={{
                 borderRadius: Math.max(4, designSystem.radius * 0.65),
                 background: idx === 0 ? `${designSystem.primaryColor}1A` : 'transparent',
@@ -268,7 +262,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             onMouseDown={() => setPressed(true)}
             onMouseUp={() => setPressed(false)}
             onClick={triggerInteractiveAction}
-            className="px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
             style={{ background: designSystem.primaryColor, borderRadius: Math.max(6, designSystem.radius * 0.8) }}
           >
             {element.content.buttonText || 'Launch'}
@@ -596,7 +590,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   }
 
   if (element.type === 'image') {
-    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && !imgError;
+    const hasValidImage = Boolean(element.content.imageUrl && element.content.imageUrl.trim()) && failedImageUrl !== element.content.imageUrl;
     return (
       <div
         style={{
@@ -614,7 +608,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             src={element.content.imageUrl}
             alt={element.content.title || 'Canvas media frame'}
             referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
+            onError={() => setFailedImageUrl(element.content.imageUrl || null)}
             className="w-full h-full block"
             style={{
               objectFit: element.appearance.objectFit,

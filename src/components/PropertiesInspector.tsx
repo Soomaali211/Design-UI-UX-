@@ -28,8 +28,11 @@ import {
 import { DESIGN_SYSTEM_PRESETS } from '../utils/defaults';
 import { SOMALI_ERROR_MESSAGES, validatePositiveRange } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
+import { PanelPresentation } from '../utils/workspaceLayout';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 
 interface PropertiesInspectorProps {
+  presentation: PanelPresentation;
   selectedElements: CanvasElement[];
   selectionTarget: 'canvas' | 'screen' | 'element';
   activePage: SitemapPage;
@@ -102,7 +105,7 @@ const InspectorSection: React.FC<SectionProps> = ({ title, helpId, defaultOpen =
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full py-1.5 flex items-center justify-between text-left text-xs font-semibold text-slate-800 hover:text-blue-600 cursor-pointer"
+        className="w-full min-h-[44px] py-2 flex items-center justify-between text-left text-xs font-semibold text-slate-800 hover:text-blue-600 cursor-pointer"
       >
         <span className="inline-flex items-center gap-1">
           <span>{title}</span>
@@ -120,6 +123,7 @@ const InspectorSection: React.FC<SectionProps> = ({ title, helpId, defaultOpen =
 };
 
 export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
+  presentation,
   selectedElements,
   selectionTarget,
   activePage,
@@ -174,32 +178,50 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       const next = Math.max(256, Math.min(420, orig - (ev.clientX - startX)));
       onResizeWidth(next);
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    bindCancelablePointerSession(window, onMove, () => onResizeWidth(orig));
   };
 
   const orientation = metadata.orientation || 'landscape';
   const artboardWidth = orientation === 'portrait' ? 480 : 1120;
 
-  const wrapperClass =
-    'fixed md:relative right-0 top-20 md:top-0 bottom-0 md:bottom-auto h-[calc(100vh-5rem)] md:h-full bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden shadow-2xl md:shadow-none z-40';
+  const wrapperClass = `bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden ${
+    presentation === 'docked'
+      ? 'relative h-full shadow-none z-30'
+      : presentation === 'overlay'
+      ? 'absolute right-0 top-0 bottom-0 h-full shadow-2xl z-50'
+      : 'absolute right-0 top-0 bottom-0 h-full shadow-2xl z-50'
+  }`;
 
   const ResizeHandle = (
     <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize properties inspector"
+      aria-valuemin={256}
+      aria-valuemax={420}
+      aria-valuenow={panelWidth}
+      tabIndex={0}
       onPointerDown={startResizeRight}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const delta = event.key === 'ArrowLeft' ? 16 : -16;
+        onResizeWidth(Math.max(256, Math.min(420, panelWidth + delta)));
+      }}
       title="Drag to resize Inspector"
-      className="hidden md:block absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-500/40 transition-colors z-10"
-    />
+      className="absolute left-0 top-0 bottom-0 w-11 cursor-col-resize touch-none hover:bg-blue-500/10 focus-visible:bg-blue-500/10 transition-colors z-10 flex items-center justify-center"
+    >
+      <span className="w-1 h-12 rounded-full bg-slate-300" aria-hidden="true" />
+    </div>
   );
 
   // 1. SCREEN INSPECTOR (when user clicks screen header or Screen Inspector trigger)
   if (selectedElements.length === 0 && selectionTarget === 'screen') {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -210,7 +232,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Close Inspector"
-            className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -261,7 +283,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     orientation === ori ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-700'
                   }`}
                 >
-                  {ori === 'portrait' ? <Smartphone className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+                  {ori === 'portrait' ? <Smartphone className="min-h-[44px] w-3 h-3" /> : <Monitor className="w-3 h-3" />}
                   <span>{ori}</span>
                 </button>
               ))}
@@ -289,7 +311,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdatePage(activePage.id, { backgroundColor: undefined })}
-                  className="px-2 py-1.5 rounded border border-slate-200 text-[11px] hover:bg-slate-50"
+                  className="min-h-[44px] px-2 py-1.5 rounded border border-slate-200 text-[11px] hover:bg-slate-50"
                 >
                   Reset
                 </button>
@@ -369,7 +391,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   // 2. CANVAS / DESIGN SYSTEM INSPECTOR (when nothing is selected)
   if (selectedElements.length === 0) {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -385,7 +410,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Close Inspector"
-            className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -395,7 +420,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           <button
             type="button"
             onClick={onSelectScreen}
-            className="w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-50 text-blue-800 text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
+            className="min-h-[44px] w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-50 text-blue-800 text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
           >
             <span>Inspect Screen: {activePage.name}</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -449,7 +474,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="min-h-[44px] grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() =>
@@ -458,7 +483,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   visualStyles: designSystem.visualStyles.filter((s) => s !== 'dark_ui'),
                 })
               }
-              className={`py-1.5 rounded-lg border text-xs font-semibold ${
+              className={`min-h-[44px] py-2 rounded-lg border text-xs font-semibold ${
                 designSystem.themeMode === 'light' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
             >
@@ -475,7 +500,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </button>
           </div>
 
-          <label className="block text-xs font-semibold text-slate-800">
+          <label className="min-h-[44px] block text-xs font-semibold text-slate-800">
             Font Family
             <select
               value={designSystem.fontFamily}
@@ -567,7 +592,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   if (selectedElements.length > 1) {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -580,7 +608,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Close Inspector"
-            className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -606,7 +634,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       key={btn.a}
                       type="button"
                       onClick={() => onAlignSelected(btn.a)}
-                      className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 flex items-center justify-center"
+                      className="min-h-[44px] min-w-[44px] p-1.5 rounded border border-slate-200 hover:bg-slate-50 flex items-center justify-center"
                     >
                       <Icon className="w-3.5 h-3.5" />
                     </button>
@@ -618,7 +646,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <button
                     type="button"
                     onClick={onGroupSelected}
-                    className="py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
+                    className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
                   >
                     <Group className="w-3.5 h-3.5" />
                     <span>Group</span>
@@ -628,7 +656,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <button
                     type="button"
                     onClick={onUngroupSelected}
-                    className="py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
+                    className="min-h-[44px] py-1.5 rounded border border-slate-200 hover:bg-slate-50 font-medium flex items-center justify-center gap-1"
                   >
                     <Ungroup className="w-3.5 h-3.5" />
                     <span>Ungroup</span>
@@ -754,7 +782,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     : 'Container';
 
   return (
-    <aside style={{ width: panelWidth }} className={wrapperClass}>
+    <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
       {ResizeHandle}
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
@@ -767,7 +798,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           type="button"
           onClick={onClose}
           title="Close Inspector"
-          className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+          className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -848,7 +879,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   onClick={() =>
                     update((item) => ({ ...item, content: { ...item.content, imageUrl: preset.url } }))
                   }
-                  className="px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold"
+                  className="min-h-[44px] px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold"
                 >
                   {preset.label}
                 </button>
@@ -857,7 +888,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => update((item) => ({ ...item, content: { ...item.content, imageUrl: '' } }))}
-                  className="px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 hover:text-red-600"
+                  className="min-h-[44px] px-2 py-1 rounded border border-slate-200 text-[10px] text-slate-500 hover:text-red-600"
                 >
                   Clear
                 </button>
@@ -1012,7 +1043,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
         {/* Dimensions & Container Layout */}
         <InspectorSection title="Dimensions, Padding & Layout" helpId="flexbox" defaultOpen={isContainerEl || isButtonEl || isImageEl}>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="min-h-[44px] grid grid-cols-2 gap-2">
             <label className="text-[11px] text-slate-600">
               Width (px)
               <input

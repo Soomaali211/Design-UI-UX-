@@ -38,7 +38,7 @@ import {
   createInitialUpdateState,
   detectRuntimePlatform,
 } from './utils/updateManager';
-import { getDefaultWorkspaceState, loadWorkspaceState, saveWorkspaceState } from './utils/workspaceState';
+import { getDefaultWorkspaceState, loadWorkspaceState, normalizeSelectionTarget, saveWorkspaceState } from './utils/workspaceState';
 
 export default function App() {
   const [history, dispatch] = useReducer(studioReducer, undefined, (): HistoryState => {
@@ -65,12 +65,26 @@ export default function App() {
     createInitialUpdateState(RELEASE_CONFIG.version)
   );
   const [saveFlash, setSaveFlash] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const hydratedRef = useRef(false);
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
   const isCodeProject = project.metadata.applicationType === 'code' || Boolean(project.codeProject);
   const isGisProject = project.metadata.applicationType === 'gis' || Boolean(project.gis);
+
+  // Undo/redo, page changes, and deleting the active selection clear selectedIds.
+  // Do not leave the Inspector pointing at a non-existent selected element.
+  useEffect(() => {
+    const selectionTarget = normalizeSelectionTarget(workspace.selectionTarget, history.selectedIds.length);
+    if (selectionTarget !== workspace.selectionTarget) {
+      setWorkspace((current) =>
+        current.selectionTarget === workspace.selectionTarget
+          ? { ...current, selectionTarget }
+          : current
+      );
+    }
+  }, [history.selectedIds.length, workspace.selectionTarget]);
 
   const refreshSavedProjects = useCallback(async () => {
     const list = await listProjectsPersistent();
@@ -94,7 +108,11 @@ export default function App() {
           dispatch({ type: 'LOAD_PROJECT', project: latestFull });
         }
       } else {
-        await saveProjectPersistent(project);
+        try {
+          await saveProjectPersistent(project);
+        } catch {
+          // Keep the editor usable; the manual save action can report/retry later.
+        }
         if (!cancelled) await refreshSavedProjects();
       }
       hydratedRef.current = true;
@@ -121,7 +139,9 @@ export default function App() {
   // Auto-persist active project across local cache, IndexedDB, Electron %APPDATA%, and Android Data dir
   useEffect(() => {
     if (!hydratedRef.current) return;
-    void saveProjectPersistent(project).then(() => refreshSavedProjects());
+    void saveProjectPersistent(project)
+      .then(() => refreshSavedProjects())
+      .catch(() => setSaveFlash(false));
   }, [project, refreshSavedProjects]);
 
   // Persist workspace panel state independently of project
@@ -148,10 +168,19 @@ export default function App() {
     setWorkspace(getDefaultWorkspaceState(width));
   };
 
-  const handleManualSave = () => {
-    void saveProjectPersistent(project).then(() => refreshSavedProjects());
-    setSaveFlash(true);
-    setTimeout(() => setSaveFlash(false), 1600);
+  const handleManualSave = async () => {
+    setSaveFlash(false);
+    try {
+      await saveProjectPersistent(project);
+      await refreshSavedProjects();
+      setSaveError(false);
+      setSaveFlash(true);
+      setTimeout(() => setSaveFlash(false), 1600);
+    } catch {
+      // Never report success when every available storage backend failed.
+      setSaveFlash(false);
+      setSaveError(true);
+    }
   };
 
   const handleCreateConfiguredProject = (options: CreateStarterOptions) => {
@@ -159,7 +188,9 @@ export default function App() {
       ...options,
       projectNumber: options.projectNumber ?? savedProjects.length + 1,
     });
-    void saveProjectPersistent(created).then(() => refreshSavedProjects());
+    void saveProjectPersistent(created)
+      .then(() => refreshSavedProjects())
+      .catch(() => setSaveFlash(false));
     dispatch({ type: 'LOAD_PROJECT', project: created });
     setWorkspace((prev) => ({
       ...prev,
@@ -212,8 +243,25 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-slate-100 text-slate-900">
+    <div className="app-viewport flex flex-col overflow-hidden bg-slate-100 text-slate-900">
       <main className="flex-1 min-h-0 overflow-hidden relative">
+        {saveError && (
+          <div
+            role="alert"
+            className="absolute top-3 left-3 right-3 z-[70] mx-auto max-w-xl rounded-lg border border-red-200 bg-white px-3 py-2 shadow-lg flex items-center justify-between gap-3"
+          >
+            <span className="text-xs font-medium text-red-700">
+              Project could not be saved. Check device storage and try again.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleManualSave()}
+              className="min-h-[44px] shrink-0 rounded-md bg-red-600 px-3 text-xs font-semibold text-white"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {screen === 'new_project' ? (
           <NewProjectHubView
             activeProjectId={project.metadata.id}

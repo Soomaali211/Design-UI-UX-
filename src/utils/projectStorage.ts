@@ -9,6 +9,7 @@ import {
   SavedProjectSummary,
 } from '../types/studio';
 import { detectFileLanguage, normalizeRepoPath } from './codeAnalyzer';
+import { serializeProjectSave } from './projectSaveQueue';
 import { buildCodeProjectConfig } from './codeProjectImporter';
 import {
   deleteSavedProject as deleteLocalStorageProject,
@@ -88,7 +89,7 @@ async function idbGetProject(id: string): Promise<ProjectState | null> {
   }
 }
 
-async function idbPutProject(project: ProjectState): Promise<void> {
+async function idbPutProject(project: ProjectState): Promise<boolean> {
   try {
     const db = await openStudioDb();
     await new Promise<void>((resolve, reject) => {
@@ -96,9 +97,12 @@ async function idbPutProject(project: ProjectState): Promise<void> {
       tx.objectStore(STORE_PROJECTS).put(project);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Project storage transaction aborted.'));
     });
+    return true;
   } catch {
-    // Fallback gracefully
+    // Let the caller fall back to another durable store.
+    return false;
   }
 }
 
@@ -207,49 +211,54 @@ async function syncLegacyLocalProjectsToDb(): Promise<void> {
   }
 }
 
-export async function saveProjectPersistent(project: ProjectState): Promise<void> {
-  const stamped: ProjectState = {
-    ...project,
-    metadata: {
-      ...project.metadata,
-      updatedAt: new Date().toISOString(),
-    },
-  };
+export function saveProjectPersistent(project: ProjectState): Promise<void> {
+  return serializeProjectSave(project.metadata.id, async () => {
+    const stamped: ProjectState = {
+      ...project,
+      metadata: {
+        ...project.metadata,
+        updatedAt: new Date().toISOString(),
+      },
+    };
 
-  // Always keep fast local cache updated
-  saveLocalStorageProject(stamped);
-  await idbPutProject(stamped);
+    // Keep the synchronous cache, then confirm at least one durable backend.
+    const cacheSaved = saveLocalStorageProject(stamped);
+    const indexedDbSaved = await idbPutProject(stamped);
+    let platformSaved = false;
 
-  // Desktop Windows: persist safely outside installation files in %APPDATA%
-  if (typeof window !== 'undefined' && window.formaDesktop) {
-    try {
-      await window.formaDesktop.storageSaveProject(stamped);
-    } catch {
-      // ignore
+    // Desktop Windows: persist safely outside installation files in %APPDATA%.
+    if (typeof window !== 'undefined' && window.formaDesktop) {
+      try {
+        await window.formaDesktop.storageSaveProject(stamped);
+        platformSaved = true;
+      } catch {
+        // IndexedDB/localStorage remain available as fallbacks.
+      }
+    } else if (Capacitor.isNativePlatform()) {
+      // Android: write the complete project JSON into Directory.Data.
+      try {
+        await Filesystem.mkdir({
+          path: ANDROID_PROJECTS_DIR,
+          directory: Directory.Data,
+          recursive: true,
+        }).catch(() => undefined);
+        await Filesystem.writeFile({
+          path: `${ANDROID_PROJECTS_DIR}/${sanitizeProjectId(stamped.metadata.id)}.forma.json`,
+          data: JSON.stringify(stamped),
+          directory: Directory.Data,
+          encoding: Encoding.UTF8,
+        });
+        platformSaved = true;
+      } catch {
+        // IndexedDB/localStorage remain available as fallbacks.
+      }
     }
-    return;
-  }
 
-  // Android Capacitor: write complete project JSON into Directory.Data (survives APK updates)
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await Filesystem.mkdir({
-        path: ANDROID_PROJECTS_DIR,
-        directory: Directory.Data,
-        recursive: true,
-      }).catch(() => undefined);
-      await Filesystem.writeFile({
-        path: `${ANDROID_PROJECTS_DIR}/${sanitizeProjectId(stamped.metadata.id)}.forma.json`,
-        data: JSON.stringify(stamped),
-        directory: Directory.Data,
-        encoding: Encoding.UTF8,
-      });
-    } catch {
-      // IndexedDB copy remains intact
+    if (!cacheSaved && !indexedDbSaved && !platformSaved) {
+      throw new Error('Project could not be saved to any available storage location.');
     }
-  }
+  });
 }
-
 export async function listProjectsPersistent(): Promise<SavedProjectSummary[]> {
   if (typeof window !== 'undefined' && window.formaDesktop) {
     try {

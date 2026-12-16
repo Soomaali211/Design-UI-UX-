@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Monitor, Play, Smartphone, Tablet, X } from 'lucide-react';
 import { BreakpointMode, CanvasElement, ProjectState } from '../types/studio';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { HelpHint } from './HelpHint';
+import { appendPrototypeHistory, prunePrototypeHistory } from '../utils/prototypeHistory';
 
 interface PrototypeModeViewProps {
   project: ProjectState;
@@ -21,14 +22,64 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [modalElement, setModalElement] = useState<CanvasElement | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    const validIds = new Set(project.pages.map((page) => page.id));
+    if (!validIds.has(currentPageId)) {
+      const fallbackId = project.pages[0]?.id;
+      if (fallbackId) {
+        setCurrentPageId(fallbackId);
+        setHistoryTrail([fallbackId]);
+      } else {
+        setHistoryTrail([]);
+      }
+      setModalElement(null);
+      return;
+    }
+
+    setHistoryTrail((previous) => {
+      const nextTrail = prunePrototypeHistory(previous, validIds, currentPageId);
+      return nextTrail.length === previous.length && nextTrail.every((id, index) => id === previous[index])
+        ? previous
+        : nextTrail;
+    });
+  }, [project.pages, currentPageId]);
 
   const currentPage = project.pages.find((p) => p.id === currentPageId) || project.pages[0];
+
+  // A project can legitimately contain no pages (for example, an imported or
+  // partially recovered blank document). Keep the prototype player usable
+  // instead of dereferencing currentPage.id/elements below.
+  if (!currentPage) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-3 bg-slate-900 px-6 text-center text-white">
+        <p className="text-sm font-semibold">This project has no pages to preview.</p>
+        <p className="max-w-sm text-xs text-slate-400">
+          Return to the editor and add a page before starting the prototype.
+        </p>
+        <button
+          type="button"
+          onClick={onExitToDesign}
+          className="min-h-[44px] px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium"
+        >
+          Back to Editor
+        </button>
+      </div>
+    );
+  }
+
   const isDark = project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui');
 
   const navigateTo = (pageId: string) => {
-    if (!project.pages.some((p) => p.id === pageId)) return;
+    if (!project.pages.some((p) => p.id === pageId) || pageId === currentPageId) return;
     setCurrentPageId(pageId);
-    setHistoryTrail((prev) => [...prev.slice(-5), pageId]);
+    setHistoryTrail((prev) => appendPrototypeHistory(prev, pageId));
+    setModalElement(null);
     onMarkTested();
   };
 
@@ -43,7 +94,11 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   const showToast = (msg: string) => {
     setToastMsg(msg);
     onMarkTested();
-    setTimeout(() => setToastMsg(null), 2400);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2400);
   };
 
   const widthPx = viewport === 'mobile' ? 375 : viewport === 'tablet' ? 768 : 1120;
@@ -61,13 +116,13 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   return (
     <div className="h-full flex flex-col bg-slate-900 overflow-hidden">
       {/* Prototype Player Controls */}
-      <div className="h-12 bg-slate-950 border-b border-slate-800 px-4 flex items-center justify-between gap-3 text-white shrink-0">
+      <div className="min-h-12 bg-slate-950 border-b border-slate-800 px-2 sm:px-4 py-1 flex flex-wrap items-center justify-between gap-2 text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {historyTrail.length > 1 && (
             <button
               type="button"
               onClick={navigateBack}
-              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1 shrink-0"
+              className="min-h-[44px] min-w-[44px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1 shrink-0"
               title="Go to previous page"
             >
               <ArrowLeft className="w-3 h-3" />
@@ -90,7 +145,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => navigateTo(pid)}
-                    className={`hover:text-white ${idx === historyTrail.length - 1 ? 'text-white font-semibold' : ''}`}
+                    className={`min-h-[44px] px-2 hover:text-white ${idx === historyTrail.length - 1 ? 'text-white font-semibold' : ''}`}
                   >
                     {pg.name}
                   </button>
@@ -101,12 +156,12 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
         </div>
 
         {/* Page Selector & Viewport Switcher */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
           <select
             aria-label="Select prototype page"
             value={currentPage.id}
             onChange={(e) => navigateTo(e.target.value)}
-            className="sm:hidden px-2 py-1 rounded bg-slate-900 border border-slate-800 text-xs text-white"
+            className="sm:hidden min-h-[44px] max-w-[116px] px-2 py-1 rounded bg-slate-900 border border-slate-800 text-xs text-white"
           >
             {project.pages.map((p) => (
               <option key={p.id} value={p.id}>
@@ -121,7 +176,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => navigateTo(p.id)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                className={`min-h-[44px] px-3 py-1 rounded text-xs font-medium transition-colors ${
                   p.id === currentPage.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -134,7 +189,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             <button
               type="button"
               onClick={() => setViewport('mobile')}
-              className={`p-1.5 rounded ${viewport === 'mobile' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'mobile' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
               title="Mobile 375px"
             >
               <Smartphone className="w-3.5 h-3.5" />
@@ -142,7 +197,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             <button
               type="button"
               onClick={() => setViewport('tablet')}
-              className={`p-1.5 rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
               title="Tablet 768px"
             >
               <Tablet className="w-3.5 h-3.5" />
@@ -150,7 +205,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             <button
               type="button"
               onClick={() => setViewport('desktop')}
-              className={`p-1.5 rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
               title="Desktop 1120px"
             >
               <Monitor className="w-3.5 h-3.5" />
@@ -160,7 +215,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
           <button
             type="button"
             onClick={onExitToDesign}
-            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200"
+            className="min-h-[44px] px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200"
           >
             Back to Editor
           </button>
@@ -224,7 +279,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                     <h3 className="font-display font-bold text-base">{modalElement.content.title}</h3>
                     <p className="text-xs text-slate-500 mt-1">{modalElement.content.body || 'Interactive modal dialog state.'}</p>
                   </div>
-                  <button type="button" onClick={() => setModalElement(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                  <button type="button" onClick={() => setModalElement(null)} className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-slate-400 hover:text-slate-700">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -232,7 +287,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setModalElement(null)}
-                    className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50"
+                    className="min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
@@ -243,7 +298,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                       showToast('Dialog action confirmed');
                     }}
                     style={{ background: project.designSystem.primaryColor }}
-                    className="px-4 py-2 text-xs font-semibold rounded-lg text-white"
+                    className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg text-white"
                   >
                     Confirm
                   </button>

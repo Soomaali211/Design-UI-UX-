@@ -67,3 +67,13 @@ export function saveWorkspaceState(state: WorkspaceState): void {
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
+
+/**
+ * Keep the inspector target consistent when history/page changes clear selection.
+ */
+export function normalizeSelectionTarget(
+  target: WorkspaceState['selectionTarget'],
+  selectedCount: number
+): WorkspaceState['selectionTarget'] {
+  return target === 'element' && selectedCount === 0 ? 'canvas' : target;
+}
