@@ -35,11 +35,28 @@ function buildInlineBridgeScript(activeRoute: string): string {
   window.addEventListener('error', function(ev){
     send('STUDIO_RUNTIME_ERROR', { message: ev.message || 'Runtime Error', file: ev.filename || '', line: ev.lineno || 1, column: ev.colno || 1 });
   });
-  var inspectActive = true;
+  window.addEventListener('unhandledrejection', function(ev){
+    var reason = ev.reason;
+    send('STUDIO_RUNTIME_ERROR', { message: (reason && reason.message) ? reason.message : String(reason || 'Unhandled Rejection'), file: '', line: 0, column: 0 });
+  });
+  var inspectActive = false;
   window.addEventListener('message', function(ev){
     var d = ev.data;
     if (!d || d.target !== 'forma-code-runtime') return;
     if (d.type === 'STUDIO_SET_INSPECT_MODE') inspectActive = Boolean(d.enabled);
+    if (d.type === 'STUDIO_REQUEST_SNAPSHOT') {
+      var nodes = document.querySelectorAll('body *').length;
+      var root = document.body ? document.body.getBoundingClientRect() : { width: 0, height: 0 };
+      var textSample = (document.body && document.body.innerText ? document.body.innerText.trim().slice(0, 280) : '');
+      send('STUDIO_SNAPSHOT_RESULT', {
+        nodeCount: nodes,
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        viewportWidth: Math.round(root.width || window.innerWidth),
+        textDigest: textSample,
+        capturedAt: new Date().toLocaleTimeString()
+      });
+    }
   });
   document.addEventListener('click', function(ev){
     if (!inspectActive) return;
@@ -81,6 +98,9 @@ function buildInlineBridgeScript(activeRoute: string): string {
       matchedCssRules: []
     });
   }, true);
+  window.addEventListener('load', function(){
+    send('STUDIO_RUNTIME_READY', { route: ${safeRoute}, title: document.title || '' });
+  });
   send('STUDIO_ROUTE_CHANGE', { route: ${safeRoute} });
 })();
 </script>`;

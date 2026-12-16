@@ -1,28 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
-  CopyPlus,
+  Copy,
+  FileText,
+  Group,
+  Layers,
+  Lock,
   MessageSquare,
-  Monitor,
   Plus,
-  Smartphone,
+  SlidersHorizontal,
   Trash2,
+  Ungroup,
+  Unlock,
   X,
 } from 'lucide-react';
 import {
-  BaseDesignSystem,
-  CanvasComment,
   CanvasElement,
   CanvasToolId,
-  DesignSystemConfig,
+  ElementFrame,
   ElementType,
   ProjectState,
   SavedProjectSummary,
   SitemapPage,
   WorkspaceState,
 } from '../types/studio';
-import { DESIGN_SYSTEM_PRESETS } from '../utils/defaults';
+import { clientPointToCanvas } from '../utils/canvasCoordinates';
+import { resolveMarqueeSelection, restoreMarqueeSelection } from '../utils/canvasSelection';
+import { canNestElement, getChildElements, isContainerElementType } from '../utils/layoutRules';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 import { StudioAction } from '../utils/studioReducer';
+import { resolveWorkspaceLayout } from '../utils/workspaceLayout';
 import { BottomWorkspacePanel } from './BottomWorkspacePanel';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { LeftNavigationPanel } from './LeftNavigationPanel';
@@ -30,13 +37,10 @@ import { PropertiesInspector } from './PropertiesInspector';
 import { PrototypeModeView } from './PrototypeModeView';
 import { ResponsiveEditorView } from './ResponsiveEditorView';
 import { SitemapBuilderView } from './SitemapBuilderView';
-import { StudioTopToolbar } from './StudioTopToolbar';
+import { CANVAS_TOOLS, StudioTopToolbar } from './StudioTopToolbar';
 import { WireframeDesignerView } from './WireframeDesignerView';
-import { resolveWorkspaceLayout } from '../utils/workspaceLayout';
-import { resolveMarqueeSelection, restoreMarqueeSelection } from '../utils/canvasSelection';
-import { clientPointToCanvas } from '../utils/canvasCoordinates';
 
-interface VisualCanvasEditorProps {
+export interface VisualCanvasEditorProps {
   project: ProjectState;
   activePage: SitemapPage;
   selectedIds: string[];
@@ -56,21 +60,74 @@ interface VisualCanvasEditorProps {
   onDeleteSavedProject: (id: string) => void;
   onToggleAiDrawer: () => void;
   onOpenHandoff: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings: () => void;
 }
 
-const TEMPLATE_LABELS: Record<string, string> = {
-  saas_landing: 'SaaS Landing',
-  dashboard: 'Analytics Dashboard',
-  storefront: 'E-Commerce Storefront',
-  blank: 'Custom Blank',
-};
+type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+interface MarqueeBox {
+  startX: number;
+  startY: number;
+  curX: number;
+  curY: number;
+}
+
+interface SnapGuideLines {
+  vertical: number[];
+  horizontal: number[];
+}
+
+const RESIZE_HANDLES: { id: ResizeHandle; posClass: string; cursor: string }[] = [
+  { id: 'nw', posClass: '-top-1.5 -left-1.5', cursor: 'nwse-resize' },
+  { id: 'n', posClass: '-top-1.5 left-1/2 -translate-x-1/2', cursor: 'ns-resize' },
+  { id: 'ne', posClass: '-top-1.5 -right-1.5', cursor: 'nesw-resize' },
+  { id: 'e', posClass: 'top-1/2 -right-1.5 -translate-y-1/2', cursor: 'ew-resize' },
+  { id: 'se', posClass: '-bottom-1.5 -right-1.5', cursor: 'nwse-resize' },
+  { id: 's', posClass: '-bottom-1.5 left-1/2 -translate-x-1/2', cursor: 'ns-resize' },
+  { id: 'sw', posClass: '-bottom-1.5 -left-1.5', cursor: 'nesw-resize' },
+  { id: 'w', posClass: 'top-1/2 -left-1.5 -translate-y-1/2', cursor: 'ew-resize' },
+];
+
+function toolToElementType(tool: CanvasToolId): ElementType | null {
+  switch (tool) {
+    case 'frame':
+    case 'container':
+      return 'container';
+    case 'section':
+      return 'section';
+    case 'shapes':
+      return 'card';
+    case 'text':
+      return 'text';
+    case 'button':
+      return 'button';
+    case 'image':
+      return 'image';
+    default:
+      return null;
+  }
+}
+
+function getAbsoluteOffset(elements: CanvasElement[], el: CanvasElement): { x: number; y: number } {
+  let x = el.frame.x;
+  let y = el.frame.y;
+  let current = el;
+  const visited = new Set<string>([el.id]);
+  while (current.parentId && !visited.has(current.parentId)) {
+    visited.add(current.parentId);
+    const parent = elements.find((p) => p.id === current.parentId);
+    if (!parent) break;
+    x += parent.frame.x;
+    y += parent.frame.y;
+    current = parent;
+  }
+  return { x, y };
+}
 
 export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   project,
   activePage,
   selectedIds,
-  hasClipboard,
   workspace,
   savedProjects,
   canUndo,
@@ -88,154 +145,207 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   onOpenHandoff,
   onOpenSettings,
 }) => {
-  const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1280 : window.innerWidth);
-  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const [spacePressed, setSpacePressed] = useState(false);
-  const [isPanning, setIsPanning] = useState(false);
+  const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuideLines>({ vertical: [], horizontal: [] });
+  const [toolPickerOpen, setToolPickerOpen] = useState(false);
   const [draftComment, setDraftComment] = useState<{ x: number; y: number; text: string } | null>(null);
   const [openCommentId, setOpenCommentId] = useState<string | null>(null);
-  const [selectionRect, setSelectionRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const artboardRef = useRef<HTMLDivElement | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    startPanX: number;
+    startPanY: number;
+  } | null>(null);
+  const activeSessionCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', updateViewportWidth);
-    return () => window.removeEventListener('resize', updateViewportWidth);
+    const onResize = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const workspaceLayout = resolveWorkspaceLayout(viewportWidth);
+  useEffect(() => () => {
+    activeSessionCleanupRef.current?.();
+  }, []);
 
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const artboardRef = useRef<HTMLDivElement>(null);
-  const panStartRef = useRef<{ clientX: number; clientY: number; origX: number; origY: number } | null>(null);
-  const selectionStartRef = useRef<{ clientX: number; clientY: number; baseIds: string[]; additive: boolean; baseTarget: WorkspaceState['selectionTarget'] } | null>(null);
-  const suppressArtboardClickRef = useRef(false);
-  const dragInfo = useRef<{
-    mode: 'move' | 'resize';
-    handle?: string;
-    elementId: string;
-    startX: number;
-    startY: number;
-    origFrames: Map<string, CanvasElement['frame']>;
-  } | null>(null);
+  const layout = useMemo(() => resolveWorkspaceLayout(viewportSize.width), [viewportSize.width]);
+  const isCompact = layout.mode === 'compact';
+  const isWide = layout.mode === 'wide';
 
-  const selectedElements = activePage.elements.filter((el) => selectedIds.includes(el.id));
   const orientation = project.metadata.orientation || 'landscape';
   const artboardWidth = orientation === 'portrait' ? 480 : 1120;
-  const artboardHeight = Math.max(
-    orientation === 'portrait' ? 860 : 920,
-    activePage.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 120), 820)
+  const artboardHeight = useMemo(() => {
+    const base = orientation === 'portrait' ? 860 : 920;
+    const maxBottom = activePage.elements.reduce((max, el) => {
+      const abs = getAbsoluteOffset(activePage.elements, el);
+      return Math.max(max, abs.y + el.frame.height + 120);
+    }, 820);
+    return Math.max(base, maxBottom);
+  }, [activePage.elements, orientation]);
+
+  const selectedElements = useMemo(
+    () => activePage.elements.filter((el) => selectedIds.includes(el.id)),
+    [activePage.elements, selectedIds]
   );
 
-  const handleSelectTool = (tool: CanvasToolId) => {
-    const patch: Partial<WorkspaceState> = {
-      activeTool: tool,
-      previewMode: 'canvas',
-    };
-    if (tool === 'components') {
-      patch.leftOpen = true;
-      patch.leftSection = 'components';
-    }
-    onUpdateWorkspace(patch);
-  };
+  // Single-sheet exclusivity on compact phones
+  const openExclusiveSheet = useCallback(
+    (which: 'left' | 'right' | 'bottom', extra?: Partial<WorkspaceState>) => {
+      setToolPickerOpen(false);
+      if (isCompact) {
+        onUpdateWorkspace({
+          leftOpen: which === 'left',
+          rightOpen: which === 'right',
+          bottomOpen: which === 'bottom',
+          ...extra,
+        });
+      } else {
+        onUpdateWorkspace({
+          ...(which === 'left' ? { leftOpen: !workspace.leftOpen } : {}),
+          ...(which === 'right' ? { rightOpen: !workspace.rightOpen } : {}),
+          ...(which === 'bottom' ? { bottomOpen: !workspace.bottomOpen } : {}),
+          ...extra,
+        });
+      }
+    },
+    [isCompact, onUpdateWorkspace, workspace.bottomOpen, workspace.leftOpen, workspace.rightOpen]
+  );
 
-  const handleFitToScreen = () => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const availW = Math.max(240, el.clientWidth - 64);
-    const nextZoom = Math.max(0.32, Math.min(1.1, Number((availW / artboardWidth).toFixed(2))));
+  const handleFitZoom = useCallback(() => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    const availW = Math.max(240, (rect?.width || viewportSize.width) - (isCompact ? 32 : 96));
+    const availH = Math.max(240, (rect?.height || viewportSize.height - 120) - (isCompact ? 120 : 96));
+    const scaleW = availW / artboardWidth;
+    const scaleH = availH / Math.min(artboardHeight, 920);
+    const nextZoom = Math.max(0.25, Math.min(1.25, Number(Math.min(scaleW, scaleH).toFixed(2))));
     onUpdateWorkspace({ zoom: nextZoom, panOffset: { x: 0, y: 0 } });
-  };
+  }, [artboardHeight, artboardWidth, isCompact, onUpdateWorkspace, viewportSize.height, viewportSize.width]);
 
-  // Keyboard shortcuts for Tools, Zoom, Undo/Redo, Selection & Nudge
+  const handleSelectTool = useCallback(
+    (tool: CanvasToolId) => {
+      setToolPickerOpen(false);
+      if (tool === 'components') {
+        openExclusiveSheet('left', { leftOpen: true, leftSection: 'components', activeTool: 'select' });
+        return;
+      }
+      onUpdateWorkspace({ activeTool: tool, previewMode: 'canvas' });
+    },
+    [onUpdateWorkspace, openExclusiveSheet]
+  );
+
+  // Keyboard shortcuts
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      const isEditable = Boolean(
-        target?.isContentEditable ||
-        target?.closest('[contenteditable="true"]') ||
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT'
-      );
-      const isInteractiveControl = Boolean(
-        tag === 'BUTTON' ||
-        tag === 'A' ||
-        target?.getAttribute('role') === 'button' ||
-        target?.closest('[role="button"]')
-      );
-      if (isEditable || isInteractiveControl) return;
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
 
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
       if (e.code === 'Space') {
         e.preventDefault();
         setSpacePressed(true);
         return;
       }
-
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
-      if (mod && key === 'z' && !e.shiftKey) {
+      if (mod && key === 'z') {
         e.preventDefault();
-        dispatch({ type: 'UNDO' });
-      } else if ((mod && key === 'z' && e.shiftKey) || (mod && key === 'y')) {
+        if (e.shiftKey) dispatch({ type: 'REDO' });
+        else dispatch({ type: 'UNDO' });
+        return;
+      }
+      if (mod && key === 'y') {
         e.preventDefault();
         dispatch({ type: 'REDO' });
-      } else if (mod && key === 'c') {
-        e.preventDefault();
-        dispatch({ type: 'COPY_SELECTED' });
-      } else if (mod && key === 'v') {
-        e.preventDefault();
-        dispatch({ type: 'PASTE_CLIPBOARD' });
-      } else if (mod && key === 'd') {
+        return;
+      }
+      if (mod && key === 'd') {
         e.preventDefault();
         dispatch({ type: 'DUPLICATE_SELECTED' });
-      } else if (mod && key === 'g') {
+        return;
+      }
+      if (mod && key === 'c') {
         e.preventDefault();
-        dispatch({ type: e.shiftKey ? 'UNGROUP_SELECTED' : 'GROUP_SELECTED' });
-      } else if (mod && (key === '=' || key === '+')) {
+        dispatch({ type: 'COPY_SELECTED' });
+        return;
+      }
+      if (mod && key === 'v') {
         e.preventDefault();
-        onUpdateWorkspace({ zoom: Math.min(1.6, Number((workspace.zoom + 0.1).toFixed(2))) });
-      } else if (mod && key === '-') {
+        dispatch({ type: 'PASTE_CLIPBOARD' });
+        return;
+      }
+      if (mod && key === 'a' && workspace.previewMode === 'canvas') {
         e.preventDefault();
-        onUpdateWorkspace({ zoom: Math.max(0.3, Number((workspace.zoom - 0.1).toFixed(2))) });
-      } else if (mod && key === '0') {
+        dispatch({ type: 'SELECT_ELEMENTS', ids: activePage.elements.map((el) => el.id) });
+        onUpdateWorkspace({ selectionTarget: 'element' });
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
         e.preventDefault();
-        onUpdateWorkspace({ zoom: 1, panOffset: { x: 0, y: 0 } });
-      } else if (!mod && !e.altKey) {
-        if (key === 'v') handleSelectTool('select');
-        else if (key === 'm') handleSelectTool('move');
-        else if (key === 'h') handleSelectTool('pan');
-        else if (key === 'f') handleSelectTool('frame');
-        else if (key === 't') handleSelectTool('text');
-        else if (key === 'r') handleSelectTool('shapes');
-        else if (key === 'i') handleSelectTool('image');
-        else if (key === 'c') handleSelectTool('components');
-        else if (key === 'n') handleSelectTool('comment');
-        else if (e.key === 'Delete' || e.key === 'Backspace') {
-          if (selectedIds.length > 0) {
-            e.preventDefault();
-            dispatch({ type: 'DELETE_SELECTED' });
-          }
-        } else if (e.key === 'Escape') {
+        dispatch({ type: 'DELETE_SELECTED' });
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (draftComment) {
           setDraftComment(null);
-          setOpenCommentId(null);
-          if (workspaceLayout.mode !== 'wide' && workspace.bottomOpen) {
-            onUpdateWorkspace({ bottomOpen: false, bottomFullscreen: 'none' });
-          } else if (workspaceLayout.mode !== 'wide' && workspace.rightOpen) {
-            onUpdateWorkspace({ rightOpen: false });
-          } else if (workspaceLayout.mode !== 'wide' && workspace.leftOpen) {
-            onUpdateWorkspace({ leftOpen: false });
-          } else {
-            dispatch({ type: 'CLEAR_SELECTION' });
-            onUpdateWorkspace({ selectionTarget: 'canvas', bottomFullscreen: 'none' });
-          }
-        } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && selectedIds.length > 0) {
-          e.preventDefault();
-          const step = e.shiftKey ? 10 : 2;
-          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-          dispatch({ type: 'NUDGE_SELECTED', dx, dy });
+          return;
+        }
+        if (toolPickerOpen) {
+          setToolPickerOpen(false);
+          return;
+        }
+        if (workspace.activeTool !== 'select') {
+          onUpdateWorkspace({ activeTool: 'select' });
+          return;
+        }
+        if (selectedIds.length > 0) {
+          dispatch({ type: 'CLEAR_SELECTION' });
+          onUpdateWorkspace({ selectionTarget: 'canvas' });
+        }
+        return;
+      }
+
+      if (selectedIds.length > 0 && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;
+        const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0;
+        dispatch({ type: 'NUDGE_SELECTED', dx, dy });
+        return;
+      }
+
+      if (!mod && workspace.previewMode === 'canvas') {
+        const toolMap: Record<string, CanvasToolId> = {
+          v: 'select',
+          m: 'move',
+          h: 'pan',
+          f: 'frame',
+          s: 'section',
+          r: 'shapes',
+          t: 'text',
+          b: 'button',
+          i: 'image',
+          c: 'components',
+          n: 'comment',
+        };
+        if (toolMap[key]) {
+          handleSelectTool(toolMap[key]);
         }
       }
     };
@@ -243,394 +353,560 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpacePressed(false);
     };
-    const onWindowBlur = () => setSpacePressed(false);
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onWindowBlur);
     };
-  }, [dispatch, selectedIds, workspace.zoom, workspace.leftOpen, workspace.rightOpen, workspace.bottomOpen, workspaceLayout.mode]);
+  }, [
+    activePage.elements,
+    dispatch,
+    draftComment,
+    handleSelectTool,
+    onUpdateWorkspace,
+    selectedIds.length,
+    toolPickerOpen,
+    workspace.activeTool,
+    workspace.previewMode,
+  ]);
 
-  const captureCanvasPointer = (e: React.PointerEvent) => {
-    const viewport = viewportRef.current;
-    if (!viewport || !e.isPrimary) return;
-    try {
-      viewport.setPointerCapture(e.pointerId);
-    } catch {
-      // Pointer capture may be unavailable after the browser cancels a gesture.
-    }
-  };
+  const snapValue = useCallback(
+    (val: number) => (workspace.snapToGrid ? Math.round(val / 8) * 8 : Math.round(val)),
+    [workspace.snapToGrid]
+  );
 
-  const startMove = (e: React.PointerEvent, el: CanvasElement) => {
-    if (workspace.activeTool === 'pan' || spacePressed) return;
-    captureCanvasPointer(e);
-    e.stopPropagation();
-    const shift = e.shiftKey;
+  // Two-finger pinch-to-zoom & pan tracking
+  const handleStagePointerDown = (e: React.PointerEvent) => {
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    let activeSel = selectedIds;
-    if (!selectedIds.includes(el.id)) {
-      const groupIds = el.groupId
-        ? activePage.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id)
-        : [el.id];
-      dispatch({ type: 'SELECT_ELEMENTS', ids: groupIds, append: shift });
-      onUpdateWorkspace({ selectionTarget: 'element' });
-      activeSel = shift ? Array.from(new Set([...selectedIds, ...groupIds])) : groupIds;
-    } else if (shift) {
-      dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id], append: true });
-      return;
-    } else {
-      onUpdateWorkspace({ selectionTarget: 'element' });
-    }
+    if (activePointersRef.current.size === 2) {
+      // Cancel any single-pointer drag/marquee immediately
+      activeSessionCleanupRef.current?.();
+      activeSessionCleanupRef.current = null;
+      setMarquee(null);
+      setSnapGuides({ vertical: [], horizontal: [] });
 
-    if (el.locked) return;
-
-    const origFrames = new Map<string, CanvasElement['frame']>();
-    activePage.elements
-      .filter((item) => activeSel.includes(item.id) || item.id === el.id)
-      .forEach((item) => origFrames.set(item.id, { ...item.frame }));
-
-    dragInfo.current = {
-      mode: 'move',
-      elementId: el.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      origFrames,
-    };
-  };
-
-  const startResize = (e: React.PointerEvent, el: CanvasElement, handle: string) => {
-    if (el.locked) return;
-    captureCanvasPointer(e);
-    e.stopPropagation();
-    const origFrames = new Map<string, CanvasElement['frame']>();
-    origFrames.set(el.id, { ...el.frame });
-    dragInfo.current = {
-      mode: 'resize',
-      handle,
-      elementId: el.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      origFrames,
-    };
-  };
-
-  const onViewportPointerDown = (e: React.PointerEvent) => {
-    if (!e.isPrimary) return;
-    if (workspace.activeTool === 'pan' || spacePressed || e.button === 1) {
-      captureCanvasPointer(e);
-      e.preventDefault();
-      setIsPanning(true);
-      panStartRef.current = {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        origX: workspace.panOffset.x,
-        origY: workspace.panOffset.y,
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStateRef.current = {
+        startDist: Math.max(10, dist),
+        startZoom: workspace.zoom,
+        startMidX: (pts[0].x + pts[1].x) / 2,
+        startMidY: (pts[0].y + pts[1].y) / 2,
+        startPanX: workspace.panOffset.x,
+        startPanY: workspace.panOffset.y,
       };
       return;
     }
 
-    if ((workspace.activeTool === 'select' || workspace.activeTool === 'move') && e.target === artboardRef.current) {
-      captureCanvasPointer(e);
+    if (pinchStateRef.current) return;
+
+    const isPanGesture = workspace.activeTool === 'pan' || spacePressed || e.button === 1;
+    if (isPanGesture) {
       e.preventDefault();
-      selectionStartRef.current = {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        baseIds: [...selectedIds],
-        additive: e.shiftKey,
-        baseTarget: workspace.selectionTarget,
-      };
-      suppressArtboardClickRef.current = false;
-      setSelectionRect({ x: 0, y: 0, width: 0, height: 0 });
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startPan = { ...workspace.panOffset };
+      const cleanup = bindCancelablePointerSession(
+        window,
+        (ev) => {
+          onUpdateWorkspace({
+            panOffset: {
+              x: Math.round(startPan.x + (ev.clientX - startX)),
+              y: Math.round(startPan.y + (ev.clientY - startY)),
+            },
+          });
+        },
+        () => onUpdateWorkspace({ panOffset: startPan })
+      );
+      activeSessionCleanupRef.current = cleanup;
+      return;
     }
-  };
 
-  const onCanvasPointerMove = (e: React.PointerEvent) => {
-    if (selectionStartRef.current && artboardRef.current) {
-      const start = selectionStartRef.current;
-      const rect = artboardRef.current.getBoundingClientRect();
-      const startPoint = clientPointToCanvas(start.clientX, start.clientY, rect, workspace.zoom);
-      const currentPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
-      const x1 = startPoint.x;
-      const y1 = startPoint.y;
-      const x2 = currentPoint.x;
-      const y2 = currentPoint.y;
-      const left = Math.max(0, Math.min(x1, x2));
-      const top = Math.max(0, Math.min(y1, y2));
-      const right = Math.min(artboardWidth, Math.max(x1, x2));
-      const bottom = Math.min(artboardHeight, Math.max(y1, y2));
-      const nextRect = { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
-      setSelectionRect(nextRect);
-
-      if (nextRect.width >= 4 || nextRect.height >= 4) {
-        const hits = activePage.elements.filter((el) => {
-          const frame = el.frame;
-          return el.visible && frame.x < right && frame.x + frame.width > left && frame.y < bottom && frame.y + frame.height > top;
-        }).map((el) => el.id);
-        const nextIds = resolveMarqueeSelection(start.baseIds, hits, start.additive);
-        dispatch({ type: 'SELECT_ELEMENTS', ids: nextIds });
-        onUpdateWorkspace({ selectionTarget: nextIds.length ? 'element' : 'canvas' });
-        suppressArtboardClickRef.current = true;
+    // Clicked directly on stage background outside artboard
+    if (e.target === stageRef.current || (e.target instanceof HTMLElement && e.target.dataset.canvasBackdrop === 'true')) {
+      setToolPickerOpen(false);
+      setOpenCommentId(null);
+      if (selectedIds.length > 0) {
+        dispatch({ type: 'CLEAR_SELECTION' });
       }
-      return;
+      onUpdateWorkspace({ selectionTarget: 'canvas' });
     }
+  };
 
-    if (panStartRef.current) {
-      const dx = e.clientX - panStartRef.current.clientX;
-      const dy = e.clientY - panStartRef.current.clientY;
+  const handleStagePointerMove = (e: React.PointerEvent) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pinchStateRef.current && activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const p = pinchStateRef.current;
+      const nextZoom = Math.max(0.25, Math.min(2, Number((p.startZoom * (dist / p.startDist)).toFixed(2))));
       onUpdateWorkspace({
+        zoom: nextZoom,
         panOffset: {
-          x: Math.round(panStartRef.current.origX + dx),
-          y: Math.round(panStartRef.current.origY + dy),
+          x: Math.round(p.startPanX + (midX - p.startMidX)),
+          y: Math.round(p.startPanY + (midY - p.startMidY)),
         },
       });
+    }
+  };
+
+  const handleStagePointerEnd = (e: React.PointerEvent) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      const nextZoom = Math.max(0.25, Math.min(2, Number((workspace.zoom + delta).toFixed(2))));
+      onUpdateWorkspace({ zoom: nextZoom });
+    }
+  };
+
+  // Artboard pointer down: create element, add comment, or marquee select
+  const handleArtboardPointerDown = (e: React.PointerEvent) => {
+    if (e.target !== artboardRef.current) return;
+    if (workspace.activeTool === 'pan' || spacePressed || e.button === 1) return;
+    if (activePointersRef.current.size >= 2 || pinchStateRef.current) return;
+
+    const rect = artboardRef.current.getBoundingClientRect();
+    const pt = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+    const snappedX = Math.max(0, snapValue(pt.x));
+    const snappedY = Math.max(0, snapValue(pt.y));
+
+    setToolPickerOpen(false);
+    setOpenCommentId(null);
+
+    if (workspace.activeTool === 'comment') {
+      e.stopPropagation();
+      setDraftComment({ x: snappedX, y: snappedY, text: '' });
       return;
     }
 
-    const info = dragInfo.current;
-    if (!info) return;
+    const createType = toolToElementType(workspace.activeTool);
+    if (createType) {
+      e.stopPropagation();
+      dispatch({ type: 'ADD_ELEMENT', elementType: createType, x: snappedX, y: snappedY });
+      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
+      return;
+    }
 
-    const dx = (e.clientX - info.startX) / workspace.zoom;
-    const dy = (e.clientY - info.startY) / workspace.zoom;
-    const snap = (v: number) => (workspace.snapToGrid ? Math.round(v / 8) * 8 : Math.round(v));
+    // Marquee selection
+    e.stopPropagation();
+    const additive = e.shiftKey;
+    const baseIds = [...selectedIds];
+    const baseTarget = workspace.selectionTarget;
+    let moved = false;
 
-    if (info.mode === 'move') {
-      let guideX: number | null = null;
-      let guideY: number | null = null;
+    const box: MarqueeBox = { startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y };
+    setMarquee(box);
 
-      if (workspace.showGuides) {
-        const primaryOrig = info.origFrames.get(info.elementId);
-        if (primaryOrig) {
-          const candX = snap(Math.max(0, primaryOrig.x + dx));
-          const candY = snap(Math.max(0, primaryOrig.y + dy));
-          const centerX = candX + primaryOrig.width / 2;
-          if (Math.abs(centerX - artboardWidth / 2) < 10) guideX = artboardWidth / 2;
-          for (const other of activePage.elements) {
-            if (info.origFrames.has(other.id)) continue;
-            if (Math.abs(candX - other.frame.x) < 8) guideX = other.frame.x;
-            if (Math.abs(candY - other.frame.y) < 8) guideY = other.frame.y;
-          }
+    const onMove = (ev: PointerEvent) => {
+      const cur = clientPointToCanvas(ev.clientX, ev.clientY, rect, workspace.zoom);
+      if (Math.hypot(cur.x - box.startX, cur.y - box.startY) > 4) moved = true;
+      setMarquee({ startX: box.startX, startY: box.startY, curX: cur.x, curY: cur.y });
+      if (!moved) return;
+
+      const minX = Math.min(box.startX, cur.x);
+      const maxX = Math.max(box.startX, cur.x);
+      const minY = Math.min(box.startY, cur.y);
+      const maxY = Math.max(box.startY, cur.y);
+
+      const hitIds = activePage.elements
+        .filter((el) => {
+          if (!el.visible) return false;
+          const abs = getAbsoluteOffset(activePage.elements, el);
+          return abs.x < maxX && abs.x + el.frame.width > minX && abs.y < maxY && abs.y + el.frame.height > minY;
+        })
+        .map((el) => el.id);
+
+      const nextIds = resolveMarqueeSelection(baseIds, hitIds, additive);
+      dispatch({ type: 'SELECT_ELEMENTS', ids: nextIds });
+      onUpdateWorkspace({ selectionTarget: nextIds.length > 0 ? 'element' : 'screen' });
+    };
+
+    const onUp = () => {
+      setMarquee(null);
+      if (!moved && !additive) {
+        dispatch({ type: 'CLEAR_SELECTION' });
+        onUpdateWorkspace({ selectionTarget: 'screen' });
+      }
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointerup', onUp);
+    const cleanup = bindCancelablePointerSession(window, onMove, () => {
+      setMarquee(null);
+      window.removeEventListener('pointerup', onUp);
+      const restored = restoreMarqueeSelection(baseIds, baseTarget);
+      dispatch({ type: 'SELECT_ELEMENTS', ids: restored.selectedIds });
+      onUpdateWorkspace({ selectionTarget: restored.selectionTarget });
+    });
+    activeSessionCleanupRef.current = () => {
+      window.removeEventListener('pointerup', onUp);
+      cleanup();
+    };
+  };
+
+  // Drag an element (or group / multi-selection)
+  const handleElementPointerDown = (e: React.PointerEvent, el: CanvasElement) => {
+    if (workspace.activeTool === 'pan' || spacePressed || e.button === 1) return;
+    if (activePointersRef.current.size >= 2 || pinchStateRef.current) return;
+
+    // If user has a creation tool active and clicks inside a container, insert nested child inside it!
+    const createType = toolToElementType(workspace.activeTool);
+    if (createType && isContainerElementType(el.type) && canNestElement(el.type, createType, el.id, null, activePage.elements).allowed) {
+      e.stopPropagation();
+      const targetRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const pt = clientPointToCanvas(e.clientX, e.clientY, targetRect, workspace.zoom);
+      dispatch({
+        type: 'ADD_ELEMENT',
+        elementType: createType,
+        parentId: el.id,
+        x: Math.max(8, snapValue(pt.x)),
+        y: Math.max(8, snapValue(pt.y)),
+      });
+      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
+      return;
+    }
+
+    if (workspace.activeTool === 'comment' && artboardRef.current) {
+      e.stopPropagation();
+      const rect = artboardRef.current.getBoundingClientRect();
+      const pt = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+      setDraftComment({ x: Math.max(12, Math.round(pt.x)), y: Math.max(12, Math.round(pt.y)), text: '' });
+      return;
+    }
+
+    e.stopPropagation();
+    setToolPickerOpen(false);
+
+    // Expand selection to group if grouped and not holding shift
+    let nextSelected: string[];
+    if (e.shiftKey) {
+      const set = new Set(selectedIds);
+      if (set.has(el.id)) set.delete(el.id);
+      else set.add(el.id);
+      nextSelected = Array.from(set);
+    } else if (selectedIds.includes(el.id)) {
+      nextSelected = selectedIds;
+    } else if (el.groupId) {
+      nextSelected = activePage.elements.filter((item) => item.groupId === el.groupId).map((item) => item.id);
+    } else {
+      nextSelected = [el.id];
+    }
+
+    dispatch({ type: 'SELECT_ELEMENTS', ids: nextSelected });
+    onUpdateWorkspace({ selectionTarget: nextSelected.length > 0 ? 'element' : 'screen' });
+
+    if (el.locked) return;
+
+    const movable = activePage.elements.filter((item) => nextSelected.includes(item.id) && !item.locked);
+    if (movable.length === 0) return;
+
+    const beforeFrames = movable.map((item) => ({ id: item.id, frame: { ...item.frame } }));
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const siblings = activePage.elements.filter(
+      (item) => (item.parentId || null) === (el.parentId || null) && !nextSelected.includes(item.id) && item.visible
+    );
+    const parentAbs = el.parentId
+      ? (() => {
+          const p = activePage.elements.find((item) => item.id === el.parentId);
+          return p ? getAbsoluteOffset(activePage.elements, p) : { x: 0, y: 0 };
+        })()
+      : { x: 0, y: 0 };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startClientX) / workspace.zoom;
+      const dy = (ev.clientY - startClientY) / workspace.zoom;
+
+      let snapDx = 0;
+      let snapDy = 0;
+      const vLines: number[] = [];
+      const hLines: number[] = [];
+
+      if (workspace.showGuides && movable.length === 1) {
+        const orig = beforeFrames[0].frame;
+        const candX = orig.x + dx;
+        const candY = orig.y + dy;
+        const candCx = candX + orig.width / 2;
+        const candCy = candY + orig.height / 2;
+        const candR = candX + orig.width;
+        const candB = candY + orig.height;
+        const threshold = 5;
+
+        const targetXs: number[] = !el.parentId ? [24, artboardWidth / 2, artboardWidth - 24] : [];
+        const targetYs: number[] = !el.parentId ? [20] : [];
+        for (const sib of siblings) {
+          targetXs.push(sib.frame.x, sib.frame.x + sib.frame.width / 2, sib.frame.x + sib.frame.width);
+          targetYs.push(sib.frame.y, sib.frame.y + sib.frame.height / 2, sib.frame.y + sib.frame.height);
+        }
+
+        for (const tx of targetXs) {
+          if (Math.abs(candX - tx) <= threshold) { snapDx = tx - candX; vLines.push(parentAbs.x + tx); break; }
+          if (Math.abs(candCx - tx) <= threshold) { snapDx = tx - candCx; vLines.push(parentAbs.x + tx); break; }
+          if (Math.abs(candR - tx) <= threshold) { snapDx = tx - candR; vLines.push(parentAbs.x + tx); break; }
+        }
+        for (const ty of targetYs) {
+          if (Math.abs(candY - ty) <= threshold) { snapDy = ty - candY; hLines.push(parentAbs.y + ty); break; }
+          if (Math.abs(candCy - ty) <= threshold) { snapDy = ty - candCy; hLines.push(parentAbs.y + ty); break; }
+          if (Math.abs(candB - ty) <= threshold) { snapDy = ty - candB; hLines.push(parentAbs.y + ty); break; }
         }
       }
-      setGuides({ x: guideX, y: guideY });
 
-      info.origFrames.forEach((orig, id) => {
+      setSnapGuides({ vertical: vLines, horizontal: hLines });
+
+      for (const bf of beforeFrames) {
+        const rawX = bf.frame.x + dx + snapDx;
+        const rawY = bf.frame.y + dy + snapDy;
+        const nextX = vLines.length > 0 ? Math.round(rawX) : snapValue(rawX);
+        const nextY = hLines.length > 0 ? Math.round(rawY) : snapValue(rawY);
         dispatch({
           type: 'UPDATE_ELEMENT_FRAME',
-          id,
-          frame: {
-            x: snap(Math.max(0, orig.x + dx)),
-            y: snap(Math.max(0, orig.y + dy)),
-          },
+          id: bf.id,
+          frame: { x: Math.max(0, nextX), y: Math.max(0, nextY) },
           skipHistory: true,
         });
-      });
-    } else if (info.mode === 'resize') {
-      const orig = info.origFrames.get(info.elementId);
-      if (!orig) return;
-      const h = info.handle || 'se';
+      }
+    };
+
+    const onUp = () => {
+      setSnapGuides({ vertical: [], horizontal: [] });
+      window.removeEventListener('pointerup', onUp);
+      dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames });
+    };
+
+    window.addEventListener('pointerup', onUp);
+    const cleanup = bindCancelablePointerSession(window, onMove, () => {
+      setSnapGuides({ vertical: [], horizontal: [] });
+      window.removeEventListener('pointerup', onUp);
+      for (const bf of beforeFrames) {
+        dispatch({ type: 'UPDATE_ELEMENT_FRAME', id: bf.id, frame: bf.frame, skipHistory: true });
+      }
+    });
+    activeSessionCleanupRef.current = () => {
+      window.removeEventListener('pointerup', onUp);
+      cleanup();
+    };
+  };
+
+  // Resize single selected element
+  const handleResizePointerDown = (e: React.PointerEvent, el: CanvasElement, handle: ResizeHandle) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (el.locked) return;
+
+    const orig: ElementFrame = { ...el.frame };
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const minW = Math.max(24, orig.minWidth ?? 24);
+    const minH = Math.max(12, orig.minHeight ?? 12);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / workspace.zoom;
+      const dy = (ev.clientY - startY) / workspace.zoom;
       let { x, y, width, height } = orig;
 
-      if (h.includes('e')) width = snap(Math.max(48, orig.width + dx));
-      if (h.includes('s')) height = snap(Math.max(32, orig.height + dy));
-      if (h.includes('w')) {
-        const nextW = snap(Math.max(48, orig.width - dx));
-        x = snap(orig.x + (orig.width - nextW));
-        width = nextW;
+      if (handle.includes('e')) width = Math.max(minW, snapValue(orig.width + dx));
+      if (handle.includes('s')) height = Math.max(minH, snapValue(orig.height + dy));
+      if (handle.includes('w')) {
+        const nextW = Math.max(minW, snapValue(orig.width - dx));
+        x = Math.max(0, orig.x + (orig.width - nextW));
+        width = orig.x + orig.width - x;
       }
-      if (h.includes('n')) {
-        const nextH = snap(Math.max(32, orig.height - dy));
-        y = snap(orig.y + (orig.height - nextH));
-        height = nextH;
+      if (handle.includes('n')) {
+        const nextH = Math.max(minH, snapValue(orig.height - dy));
+        y = Math.max(0, orig.y + (orig.height - nextH));
+        height = orig.y + orig.height - y;
       }
+
       dispatch({
         type: 'UPDATE_ELEMENT_FRAME',
-        id: info.elementId,
+        id: el.id,
         frame: { x, y, width, height },
         skipHistory: true,
       });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointerup', onUp);
+      dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames: [{ id: el.id, frame: orig }] });
+    };
+
+    window.addEventListener('pointerup', onUp);
+    const cleanup = bindCancelablePointerSession(window, onMove, () => {
+      window.removeEventListener('pointerup', onUp);
+      dispatch({ type: 'UPDATE_ELEMENT_FRAME', id: el.id, frame: orig, skipHistory: true });
+    });
+    activeSessionCleanupRef.current = () => {
+      window.removeEventListener('pointerup', onUp);
+      cleanup();
+    };
+  };
+
+  // Drag & drop from LeftNavigationPanel
+  const handleArtboardDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes('application/x-forma-element')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
     }
   };
 
-  const onCanvasPointerUp = () => {
-    if (selectionStartRef.current) {
-      selectionStartRef.current = null;
-      setSelectionRect(null);
-    }
-    if (panStartRef.current) {
-      panStartRef.current = null;
-      setIsPanning(false);
-    }
-    if (dragInfo.current) {
-      const beforeFrames = Array.from(dragInfo.current.origFrames.entries()).map(([id, frame]) => ({ id, frame }));
-      dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames });
-      dragInfo.current = null;
-      setGuides({ x: null, y: null });
-    }
-  };
-
-  const onCanvasPointerCancel = () => {
-    // A cancelled pointer gesture must not be committed as a completed edit.
-    // Restore the original document frames and viewport offset without adding
-    // an undo entry, then clear every transient gesture state.
-    const drag = dragInfo.current;
-    if (drag) {
-      drag.origFrames.forEach((frame, id) => {
-        dispatch({
-          type: 'UPDATE_ELEMENT_FRAME',
-          id,
-          frame,
-          skipHistory: true,
-        });
-      });
-      dragInfo.current = null;
-    }
-
-    if (panStartRef.current) {
-      onUpdateWorkspace({
-        panOffset: {
-          x: panStartRef.current.origX,
-          y: panStartRef.current.origY,
-        },
-      });
-      panStartRef.current = null;
-    }
-
-    const selectionStart = selectionStartRef.current;
-    if (selectionStart) {
-      const restoredSelection = restoreMarqueeSelection(selectionStart.baseIds, selectionStart.baseTarget);
-      dispatch({ type: 'SELECT_ELEMENTS', ids: restoredSelection.selectedIds });
-      onUpdateWorkspace({ selectionTarget: restoredSelection.selectionTarget });
-    }
-    selectionStartRef.current = null;
-    setSelectionRect(null);
-    setIsPanning(false);
-    setGuides({ x: null, y: null });
-    suppressArtboardClickRef.current = false;
-  };
-
-  const handleArtboardClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (suppressArtboardClickRef.current) {
-      suppressArtboardClickRef.current = false;
-      return;
-    }
-    if (workspace.activeTool === 'pan' || spacePressed) return;
-    if (!artboardRef.current) return;
-
-    const rect = artboardRef.current.getBoundingClientRect();
-    const clickPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
-    const clickX = Math.max(12, Math.round(clickPoint.x));
-    const clickY = Math.max(12, Math.round(clickPoint.y));
-
-    if (workspace.activeTool === 'comment') {
-      setDraftComment({ x: clickX, y: clickY, text: '' });
-      return;
-    }
-
-    if (workspace.activeTool === 'frame') {
-      dispatch({
-        type: 'ADD_ELEMENT',
-        elementType: 'section',
-        x: clickX,
-        y: clickY,
-        overrides: { name: 'Frame Container', frame: { x: clickX, y: clickY, width: Math.min(480, artboardWidth - 40), height: 220 } },
-      });
-      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
-      return;
-    }
-
-    if (workspace.activeTool === 'text') {
-      dispatch({
-        type: 'ADD_ELEMENT',
-        elementType: 'text',
-        x: clickX,
-        y: clickY,
-      });
-      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
-      return;
-    }
-
-    if (workspace.activeTool === 'shapes') {
-      dispatch({
-        type: 'ADD_ELEMENT',
-        elementType: 'card',
-        x: clickX,
-        y: clickY,
-        overrides: {
-          name: 'Shape Box',
-          frame: { x: clickX, y: clickY, width: 220, height: 140 },
-          content: { title: 'Surface Shape', subtitle: '', body: '' },
-        },
-      });
-      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
-      return;
-    }
-
-    if (workspace.activeTool === 'image') {
-      dispatch({
-        type: 'ADD_ELEMENT',
-        elementType: 'image',
-        x: clickX,
-        y: clickY,
-      });
-      onUpdateWorkspace({ activeTool: 'select', selectionTarget: 'element' });
-      return;
-    }
-
-    // Default Select/Move click on empty canvas selects the active screen or canvas
-    setOpenCommentId(null);
-    dispatch({ type: 'CLEAR_SELECTION' });
-    onUpdateWorkspace({ selectionTarget: 'screen' });
-  };
-
-  const handleDropFromPalette = (e: React.DragEvent) => {
+  const handleArtboardDrop = (e: React.DragEvent, parentContainer?: CanvasElement) => {
+    const rawType = e.dataTransfer.getData('application/x-forma-element') as ElementType;
+    if (!rawType) return;
     e.preventDefault();
-    const elementType = e.dataTransfer.getData('application/forma-element') as ElementType;
-    if (!elementType || !artboardRef.current) return;
-    const rect = artboardRef.current.getBoundingClientRect();
-    const dropPoint = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
-    const x = Math.max(8, Math.round(dropPoint.x));
-    const y = Math.max(8, Math.round(dropPoint.y));
-    dispatch({ type: 'ADD_ELEMENT', elementType, x, y });
+    e.stopPropagation();
+
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const pt = clientPointToCanvas(e.clientX, e.clientY, rect, workspace.zoom);
+
+    if (
+      parentContainer &&
+      canNestElement(parentContainer.type, rawType, parentContainer.id, null, activePage.elements).allowed
+    ) {
+      dispatch({
+        type: 'ADD_ELEMENT',
+        elementType: rawType,
+        parentId: parentContainer.id,
+        x: Math.max(8, snapValue(pt.x - 40)),
+        y: Math.max(8, snapValue(pt.y - 20)),
+      });
+    } else {
+      dispatch({
+        type: 'ADD_ELEMENT',
+        elementType: rawType,
+        x: Math.max(0, snapValue(pt.x - 80)),
+        y: Math.max(0, snapValue(pt.y - 24)),
+      });
+    }
     onUpdateWorkspace({ selectionTarget: 'element' });
   };
 
-  const isDarkCanvas =
-    workspace.canvasMode === 'design' &&
-    (project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui'));
-  const dsName = DESIGN_SYSTEM_PRESETS[project.designSystem.baseSystem]?.name || 'Custom';
-  const layoutLabel =
-    project.metadata.selectedLayout || TEMPLATE_LABELS[activePage.wireframeTemplate] || 'Custom Layout';
-  const targetPlatform = project.metadata.targetPlatform || 'web';
-  const pageComments: CanvasComment[] = activePage.comments || [];
+  // Recursive Canvas Element Renderer
+  const renderCanvasNode = (el: CanvasElement, isParentFlow = false): React.ReactNode => {
+    if (!el.visible) return null;
+    const isSelected = selectedIds.includes(el.id);
+    const isSingleSelected = isSelected && selectedIds.length === 1;
+    const children = getChildElements(activePage.elements, el.id);
+    const hasChildren = children.length > 0;
+    const isFlow = el.layout.positionMode === 'flow';
+    const isContainer = isContainerElementType(el.type);
 
-  const viewportCursorClass =
-    workspace.activeTool === 'pan' || spacePressed
-      ? isPanning
-        ? 'cursor-grabbing'
-        : 'cursor-grab'
-      : workspace.activeTool === 'comment' ||
-        workspace.activeTool === 'frame' ||
-        workspace.activeTool === 'text' ||
-        workspace.activeTool === 'shapes' ||
-        workspace.activeTool === 'image'
-      ? 'cursor-crosshair'
-      : '';
+    const wrapperStyle: React.CSSProperties = isParentFlow
+      ? {
+          position: 'relative',
+          width: el.frame.width,
+          maxWidth: '100%',
+          height: el.frame.height,
+          zIndex: isSelected ? 500 + el.zIndex : el.zIndex,
+          flexShrink: 0,
+        }
+      : {
+          position: 'absolute',
+          left: el.frame.x,
+          top: el.frame.y,
+          width: el.frame.width,
+          height: el.frame.height,
+          zIndex: isSelected ? 500 + el.zIndex : el.zIndex,
+        };
 
-  const rulerTicksX = Array.from({ length: Math.floor(artboardWidth / 100) + 1 }, (_, i) => i * 100);
-  const rulerTicksY = Array.from({ length: Math.floor(artboardHeight / 100) + 1 }, (_, i) => i * 100);
+    return (
+      <div
+        key={el.id}
+        style={wrapperStyle}
+        onPointerDown={(e) => handleElementPointerDown(e, el)}
+        onDragOver={(e) => {
+          if (isContainer && e.dataTransfer.types.includes('application/x-forma-element')) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        onDrop={(e) => isContainer && handleArtboardDrop(e, el)}
+        className={`group touch-none ${
+          el.locked ? 'cursor-not-allowed' : workspace.activeTool === 'pan' || spacePressed ? 'cursor-grab' : 'cursor-move'
+        }`}
+      >
+        <CanvasElementRenderer
+          element={el}
+          designSystem={project.designSystem}
+          pages={project.pages}
+          mode={workspace.canvasMode}
+          breakpoint={orientation === 'portrait' ? 'mobile' : 'desktop'}
+          hasChildren={hasChildren}
+        >
+          {hasChildren && children.map((child) => renderCanvasNode(child, isFlow))}
+        </CanvasElementRenderer>
+
+        {/* Selection / Hover Outline */}
+        <div
+          className={`pointer-events-none absolute inset-0 transition-none ${
+            isSelected
+              ? el.sourceComponentId
+                ? 'ring-2 ring-purple-600'
+                : 'ring-2 ring-[#2563EB]'
+              : 'group-hover:ring-1 group-hover:ring-blue-400/80'
+          }`}
+        />
+
+        {/* Selected Dimension / Name Tag */}
+        {isSingleSelected && (
+          <div
+            className={`pointer-events-none absolute -top-5 left-0 px-1.5 py-0.5 rounded-xs text-[10px] font-mono font-semibold text-white whitespace-nowrap tabular-nums ${
+              el.sourceComponentId ? 'bg-purple-600' : 'bg-[#2563EB]'
+            }`}
+          >
+            {el.name} · {Math.round(el.frame.width)}×{Math.round(el.frame.height)}
+          </div>
+        )}
+
+        {/* 8 Resize Handles */}
+        {isSingleSelected &&
+          !el.locked &&
+          !isParentFlow &&
+          RESIZE_HANDLES.map((h) => (
+            <div
+              key={h.id}
+              onPointerDown={(e) => handleResizePointerDown(e, el, h.id)}
+              style={{ cursor: h.cursor }}
+              className={`absolute ${h.posClass} w-3 h-3 rounded-[2px] bg-white border-2 ${
+                el.sourceComponentId ? 'border-purple-600' : 'border-[#2563EB]'
+              } z-30 shadow-xs after:content-[''] after:absolute after:-inset-3`}
+            />
+          ))}
+      </div>
+    );
+  };
+
+  const rootElements = getChildElements(activePage.elements, null);
+  const isDarkArtboard =
+    project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui');
+  const activeToolDef = CANVAS_TOOLS.find((t) => t.id === workspace.activeTool) || CANVAS_TOOLS[0];
+  const ActiveToolIcon = activeToolDef.icon;
+
+  const anySheetOpenOnCompact =
+    isCompact && (workspace.leftOpen || workspace.rightOpen || workspace.bottomOpen);
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-slate-100">
-      {/* 1. TOP TOOLBAR */}
+    <div className="h-full w-full flex flex-col overflow-hidden bg-[#E5E7EB]">
+      {/* Top Figma-Inspired Toolbar */}
       <StudioTopToolbar
-        project={project}
+        projectName={project.metadata.name}
+        activeProjectId={project.metadata.id}
         savedProjects={savedProjects}
         workspace={workspace}
+        layoutMode={layout.mode}
         canUndo={canUndo}
         canRedo={canRedo}
         saveFlash={saveFlash}
@@ -643,775 +919,654 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         onDeleteSavedProject={onDeleteSavedProject}
         onSelectTool={handleSelectTool}
         onUpdateWorkspace={onUpdateWorkspace}
-        onFitToScreen={handleFitToScreen}
+        onFitZoom={handleFitZoom}
         onRestoreDefaultWorkspace={onRestoreDefaultWorkspace}
         onToggleAiDrawer={onToggleAiDrawer}
         onOpenHandoff={onOpenHandoff}
         onOpenSettings={onOpenSettings}
       />
 
-      {/* MIDDLE WORKSPACE ROW: Left Nav + Center Canvas + Bottom Panel + Right Inspector */}
-      <div
-        data-layout-mode={workspaceLayout.mode}
-        className="flex-1 flex min-h-0 overflow-hidden relative"
-      >
-        {/* 2. LEFT NAVIGATION PANEL */}
-        <LeftNavigationPanel
-          presentation={workspaceLayout.leftPanel}
-          project={project}
-          activePage={activePage}
-          selectedElements={selectedElements}
-          workspace={workspace}
-          dispatch={dispatch}
-          onUpdateWorkspace={onUpdateWorkspace}
-          onOpenHandoff={onOpenHandoff}
-        />
+      {/* Main Workspace Area */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        {workspace.previewMode === 'prototype' ? (
+          <div className="flex-1 min-w-0 min-h-0">
+            <PrototypeModeView
+              project={project}
+              onExitToDesign={() => onUpdateWorkspace({ previewMode: 'canvas' })}
+              onMarkTested={() =>
+                dispatch({
+                  type: 'UPDATE_APPROVAL',
+                  patch: { checklist: { ...project.approval.checklist, prototypeTested: true } },
+                })
+              }
+            />
+          </div>
+        ) : workspace.previewMode === 'responsive' ? (
+          <div className="flex-1 min-w-0 min-h-0">
+            <ResponsiveEditorView
+              project={project}
+              activePage={activePage}
+              dispatch={dispatch}
+              onContinueToPrototype={() => onUpdateWorkspace({ previewMode: 'prototype' })}
+            />
+          </div>
+        ) : (
+          <>
+            {/* Left Layers / Assets / Design Panel */}
+            <LeftNavigationPanel
+              project={project}
+              activePage={activePage}
+              selectedIds={selectedIds}
+              workspace={workspace}
+              presentation={layout.leftPanel}
+              viewportWidth={viewportSize.width}
+              onUpdateWorkspace={onUpdateWorkspace}
+              onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
+              onAddPage={() => dispatch({ type: 'ADD_PAGE' })}
+              onSelectElements={(ids, append) => {
+                dispatch({ type: 'SELECT_ELEMENTS', ids, append });
+                onUpdateWorkspace({ selectionTarget: ids.length > 0 ? 'element' : 'screen' });
+              }}
+              onAddElement={(type, parentId, overrides) => {
+                dispatch({ type: 'ADD_ELEMENT', elementType: type, parentId, overrides });
+                onUpdateWorkspace({ selectionTarget: 'element' });
+              }}
+              onInsertSectionBlock={(sectionId) => {
+                dispatch({ type: 'INSERT_SECTION_BLOCK', sectionId });
+                onUpdateWorkspace({ selectionTarget: 'element' });
+              }}
+              onInsertReusableComponent={(componentId) => {
+                dispatch({ type: 'INSERT_REUSABLE_COMPONENT', componentId });
+                onUpdateWorkspace({ selectionTarget: 'element' });
+              }}
+              onDeleteReusableComponent={(componentId) =>
+                dispatch({ type: 'DELETE_REUSABLE_COMPONENT', componentId })
+              }
+              onSaveReusableComponent={(elementId, name, category) =>
+                dispatch({ type: 'SAVE_REUSABLE_COMPONENT', elementId, name, category })
+              }
+              onApplyWireframeTemplate={(templateId) =>
+                dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId: activePage.id, templateId })
+              }
+              onUpdateElement={(id, updater) => dispatch({ type: 'UPDATE_ELEMENTS', ids: [id], updater })}
+              onReparentElement={(elementId, newParentId) =>
+                dispatch({ type: 'REPARENT_ELEMENT', elementId, newParentId })
+              }
+              onLayerOrder={(id, direction) => dispatch({ type: 'LAYER_ORDER', id, direction })}
+              onDuplicateElement={(id) => {
+                dispatch({ type: 'SELECT_ELEMENTS', ids: [id] });
+                dispatch({ type: 'DUPLICATE_SELECTED' });
+              }}
+              onDeleteElement={(id) => {
+                dispatch({ type: 'SELECT_ELEMENTS', ids: [id] });
+                dispatch({ type: 'DELETE_SELECTED' });
+              }}
+              onSetDesignSystem={(baseSystem) => dispatch({ type: 'SET_DESIGN_SYSTEM', baseSystem })}
+              onUpdateDesignSystem={(patch) => dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch })}
+              onToggleSavedColor={(color) => dispatch({ type: 'TOGGLE_SAVED_COLOR', color })}
+              onRecordRecentColor={(color) => dispatch({ type: 'RECORD_RECENT_COLOR', color })}
+              onUpdateMetadata={(patch) => dispatch({ type: 'UPDATE_METADATA', patch })}
+              onOpenHandoff={onOpenHandoff}
+              onOpenSettings={onOpenSettings}
+            />
 
-        {workspaceLayout.mode !== 'wide' && (workspace.leftOpen || workspace.rightOpen) && (
-          <button data-touch-target
-            type="button"
-            aria-label="Close side panels"
-            onClick={() => onUpdateWorkspace({ leftOpen: false, rightOpen: false })}
-            className="absolute inset-y-0 right-0 z-[35] bg-slate-950/20 backdrop-blur-[1px] cursor-pointer"
-            style={{ left: workspaceLayout.mode === 'medium' || viewportWidth >= 640 ? 138 : 48 }}
-          />
-        )}
-
-        {/* 3. CENTER WORKSPACE + 5. BOTTOM WORKSPACE PANEL */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {workspace.previewMode === 'responsive' ? (
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className="h-10 px-4 bg-white border-b border-slate-200 flex items-center justify-between text-xs shrink-0">
-                <span className="font-semibold text-slate-800">
-                  Responsive Preview · {activePage.name}
-                </span>
-                <button data-touch-target
-                  type="button"
-                  onClick={() => onUpdateWorkspace({ previewMode: 'canvas' })}
-                  className="px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  Back to Canvas
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-hidden">
-                <ResponsiveEditorView
-                  project={project}
-                  activePage={activePage}
-                  dispatch={dispatch}
-                  onContinueToPrototype={() => onUpdateWorkspace({ previewMode: 'prototype' })}
-                />
-              </div>
-            </div>
-          ) : workspace.previewMode === 'prototype' ? (
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <PrototypeModeView
-                project={project}
-                onExitToDesign={() => onUpdateWorkspace({ previewMode: 'canvas' })}
-                onMarkTested={() => {
-                  if (!project.approval.checklist.prototypeTested) {
-                    dispatch({
-                      type: 'UPDATE_APPROVAL',
-                      patch: {
-                        checklist: { ...project.approval.checklist, prototypeTested: true },
-                      },
-                    });
-                  }
-                }}
-              />
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              {/* Central Canvas Identity & Design Mode Bar */}
-              <div className="bg-white border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="font-display font-bold text-slate-900 truncate">{project.metadata.name}</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="text-slate-600 truncate">{project.metadata.category}</span>
-                  <span className="text-slate-300 hidden sm:inline">·</span>
-                  <span className="text-slate-600 hidden sm:inline truncate">Layout: {layoutLabel}</span>
-                  <span className="text-slate-300 hidden md:inline">·</span>
-                  <span className="text-slate-500 hidden md:inline-flex items-center gap-1 capitalize">
-                    {orientation === 'portrait' ? <Smartphone className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
-                    <span>{targetPlatform} ({orientation})</span>
-                  </span>
-                  <span className="text-slate-300 hidden xl:inline">·</span>
-                  <span className="text-slate-500 hidden xl:inline">{dsName}</span>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {/* Inline Visual Look | Wireframe Toggle (preserves screen/zoom/selection) */}
-                  <div className="flex items-center p-0.5 rounded-md bg-slate-100 border border-slate-200">
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => onUpdateWorkspace({ canvasMode: 'design' })}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
-                        workspace.canvasMode === 'design'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Visual Look
-                    </button>
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => onUpdateWorkspace({ canvasMode: 'wireframe' })}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
-                        workspace.canvasMode === 'wireframe'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Wireframe
-                    </button>
-                  </div>
-
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => {
-                      dispatch({ type: 'CLEAR_SELECTION' });
-                      onUpdateWorkspace({ selectionTarget: 'screen', rightOpen: true });
-                    }}
-                    className="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
-                  >
-                    Screen: {activePage.name}
-                  </button>
-                </div>
-              </div>
-
-              {/* Quick Selection Context Bar */}
-              {selectedElements.length > 0 && (
-                <div className="bg-blue-50/95 border-b border-blue-200 px-3.5 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 overflow-x-auto studio-scroll">
-                  <span className="font-semibold text-blue-950 whitespace-nowrap truncate">
-                    Selected: {selectedElements.length > 1 ? `${selectedElements.length} elements` : selectedElements[0].name}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
-                      className="px-2.5 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-[11px] font-medium text-slate-800 flex items-center gap-1"
-                    >
-                      <CopyPlus className="w-3 h-3 text-blue-600" />
-                      <span>Duplicate</span>
-                    </button>
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => dispatch({ type: 'ALIGN_SELECTED', alignment: 'center' })}
-                      className="px-2.5 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-[11px] font-medium text-slate-800"
-                    >
-                      Center
-                    </button>
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => dispatch({ type: 'DELETE_SELECTED' })}
-                      className="px-2.5 py-0.5 rounded bg-white border border-red-200 hover:bg-red-50 text-[11px] font-medium text-red-600"
-                    >
-                      Delete
-                    </button>
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => {
-                        dispatch({ type: 'CLEAR_SELECTION' });
-                        onUpdateWorkspace({ selectionTarget: 'canvas' });
-                      }}
-                      className="px-2 py-0.5 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                    >
-                      Done
-                    </button>
+            {/* Center Canvas + Bottom Dock */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
+              {/* Optional Horizontal Ruler (Wide only) */}
+              {isWide && workspace.showRulers && (
+                <div className="h-5 bg-[#F1F5F9] border-b border-slate-300 flex items-end overflow-hidden shrink-0 select-none pl-5">
+                  <div className="flex items-end text-[9px] font-mono text-slate-400 tabular-nums">
+                    {Array.from({ length: 16 }, (_, i) => (
+                      <div key={i} className="w-[100px] border-l border-slate-300 pl-1 pb-0.5 shrink-0">
+                        {i * 100}
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
 
-              {/* Scrollable Interactive Canvas Stage */}
+              {/* Infinite Canvas Stage */}
               <div
-                ref={viewportRef}
-                onPointerDown={onViewportPointerDown}
-                onPointerMove={onCanvasPointerMove}
-                onPointerUp={onCanvasPointerUp}
-                onPointerCancel={onCanvasPointerCancel}
-                onClick={() => {
-                  if (suppressArtboardClickRef.current) {
-                    suppressArtboardClickRef.current = false;
-                    return;
-                  }
-                  if (workspace.activeTool === 'select' || workspace.activeTool === 'move') {
-                    dispatch({ type: 'CLEAR_SELECTION' });
-                    onUpdateWorkspace({ selectionTarget: 'canvas' });
-                  }
-                }}
-                className={`flex-1 overflow-auto canvas-dot-grid p-5 lg:p-7 min-h-0 relative ${viewportCursorClass} ${workspace.activeTool === 'pan' || spacePressed ? 'touch-none' : ''}`}
+                ref={stageRef}
+                onPointerDown={handleStagePointerDown}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerEnd}
+                onPointerCancel={handleStagePointerEnd}
+                onWheel={handleWheel}
+                data-canvas-backdrop="true"
+                className={`flex-1 min-h-0 overflow-auto studio-scroll relative touch-none select-none ${
+                  workspace.canvasMode === 'wireframe'
+                    ? 'wireframe-grid-bg'
+                    : workspace.showGrid
+                    ? 'canvas-dot-grid'
+                    : 'canvas-plain-stage'
+                } ${workspace.activeTool === 'pan' || spacePressed ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
               >
+                {/* Floating Contextual Selection Bar */}
+                {selectedElements.length > 0 && (
+                  <div className="sticky top-2.5 left-0 right-0 z-30 flex justify-center pointer-events-none px-2">
+                    <div className="pointer-events-auto inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-[#181A1F]/95 text-white border border-[#323744] shadow-xl max-w-full overflow-x-auto no-scrollbar">
+                      <span className="text-[11px] font-semibold px-1.5 truncate max-w-[110px] sm:max-w-[160px]">
+                        {selectedElements.length === 1 ? selectedElements[0].name : `${selectedElements.length} selected`}
+                      </span>
+                      <div className="w-px h-4 bg-[#323744] shrink-0" />
+                      {!isWide && (
+                        <button
+                          type="button"
+                          onClick={() => openExclusiveSheet('right', { rightOpen: true, selectionTarget: 'element' })}
+                          className="h-8 px-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
+                        title="Duplicate"
+                        aria-label="Duplicate selected"
+                        className="h-8 w-8 rounded-lg hover:bg-[#2B303B] flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      {selectedElements.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'GROUP_SELECTED' })}
+                          title="Group"
+                          aria-label="Group selected"
+                          className="h-8 w-8 rounded-lg hover:bg-[#2B303B] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Group className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {selectedElements.some((e) => e.groupId) && (
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'UNGROUP_SELECTED' })}
+                          title="Ungroup"
+                          aria-label="Ungroup selected"
+                          className="h-8 w-8 rounded-lg hover:bg-[#2B303B] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Ungroup className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_ELEMENTS',
+                            ids: selectedIds,
+                            updater: (el) => ({ ...el, locked: !el.locked }),
+                          })
+                        }
+                        title={selectedElements[0]?.locked ? 'Unlock' : 'Lock'}
+                        aria-label="Toggle lock"
+                        className="h-8 w-8 rounded-lg hover:bg-[#2B303B] flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        {selectedElements[0]?.locked ? (
+                          <Unlock className="w-3.5 h-3.5 text-amber-400" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dispatch({ type: 'DELETE_SELECTED' })}
+                        title="Delete"
+                        aria-label="Delete selected"
+                        className="h-8 w-8 rounded-lg hover:bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Scaled Artboard Wrapper */}
                 <div
-                  style={{
-                    transform: `translate(${workspace.panOffset.x}px, ${workspace.panOffset.y}px)`,
-                    width: artboardWidth * workspace.zoom + (workspace.showRulers ? 24 : 0),
-                    margin: '0 auto',
-                  }}
+                  data-canvas-backdrop="true"
+                  className="min-w-full min-h-full flex items-start justify-center pt-8 pb-28 px-8"
                 >
-                  {/* Top Horizontal Ruler */}
-                  {workspace.showRulers && (
+                  <div
+                    style={{
+                      width: artboardWidth * workspace.zoom,
+                      height: (artboardHeight + 28) * workspace.zoom,
+                      transform: `translate3d(${workspace.panOffset.x}px, ${workspace.panOffset.y}px, 0)`,
+                      transformOrigin: 'top left',
+                    }}
+                    className="relative shrink-0"
+                  >
                     <div
                       style={{
-                        marginLeft: 24,
-                        width: artboardWidth * workspace.zoom,
+                        width: artboardWidth,
+                        transform: `scale(${workspace.zoom})`,
+                        transformOrigin: 'top left',
                       }}
-                      className="h-5 bg-white/90 border border-b-0 border-slate-300 relative overflow-hidden select-none text-[9px] font-mono text-slate-400"
                     >
-                      {rulerTicksX.map((tick) => (
-                        <div
-                          key={tick}
-                          style={{ left: tick * workspace.zoom }}
-                          className="absolute top-0 bottom-0 border-l border-slate-300 pl-1 flex items-center tabular-nums"
+                      {/* Figma-style Frame Label Directly Above Artboard */}
+                      <div className="h-7 flex items-center justify-between gap-2 px-0.5 text-slate-600">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch({ type: 'CLEAR_SELECTION' });
+                            onUpdateWorkspace({ selectionTarget: 'screen' });
+                          }}
+                          className="text-xs font-semibold hover:text-blue-600 truncate cursor-pointer"
                         >
-                          {tick}
-                        </div>
-                      ))}
+                          {activePage.name}
+                        </button>
+                        <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+                          {artboardWidth} × {artboardHeight}
+                        </span>
+                      </div>
+
+                      {/* Artboard Surface */}
+                      <div
+                        ref={artboardRef}
+                        onPointerDown={handleArtboardPointerDown}
+                        onDragOver={handleArtboardDragOver}
+                        onDrop={(e) => handleArtboardDrop(e)}
+                        style={{
+                          width: artboardWidth,
+                          height: artboardHeight,
+                          backgroundColor:
+                            workspace.canvasMode === 'wireframe'
+                              ? '#FFFFFF'
+                              : activePage.backgroundColor ||
+                                project.designSystem.backgroundColor ||
+                                (isDarkArtboard ? '#0B1120' : '#F8FAFC'),
+                        }}
+                        className="relative shadow-xl ring-1 ring-slate-900/10 overflow-hidden"
+                      >
+                        {rootElements.length === 0 ? (
+                          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center p-8 text-slate-400">
+                            <p className="text-sm font-semibold">Blank Screen &ldquo;{activePage.name}&rdquo;</p>
+                            <p className="text-xs mt-1">
+                              {isWide
+                                ? 'Drag components from the Assets panel or pick a tool from the top bar.'
+                                : 'Tap Insert in the bottom dock to add UI blocks, sections, or templates.'}
+                            </p>
+                          </div>
+                        ) : (
+                          rootElements.map((el) => renderCanvasNode(el, false))
+                        )}
+
+                        {/* Smart Snap Guides */}
+                        {snapGuides.vertical.map((x, idx) => (
+                          <div
+                            key={`vg-${idx}`}
+                            style={{ left: x }}
+                            className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500 z-[900]"
+                          />
+                        ))}
+                        {snapGuides.horizontal.map((y, idx) => (
+                          <div
+                            key={`hg-${idx}`}
+                            style={{ top: y }}
+                            className="pointer-events-none absolute left-0 right-0 h-px bg-rose-500 z-[900]"
+                          />
+                        ))}
+
+                        {/* Marquee Box */}
+                        {marquee && (
+                          <div
+                            style={{
+                              left: Math.min(marquee.startX, marquee.curX),
+                              top: Math.min(marquee.startY, marquee.curY),
+                              width: Math.abs(marquee.curX - marquee.startX),
+                              height: Math.abs(marquee.curY - marquee.startY),
+                            }}
+                            className="pointer-events-none absolute border border-[#2563EB] bg-[#2563EB]/12 z-[910]"
+                          />
+                        )}
+
+                        {/* Canvas Comments */}
+                        {(activePage.comments || []).map((cmt, idx) => (
+                          <div
+                            key={cmt.id}
+                            style={{ left: cmt.x, top: cmt.y }}
+                            className="absolute z-[920]"
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setOpenCommentId(openCommentId === cmt.id ? null : cmt.id)}
+                              className={`w-7 h-7 rounded-full border-2 border-white shadow-md text-[11px] font-bold flex items-center justify-center cursor-pointer ${
+                                cmt.resolved ? 'bg-emerald-600 text-white' : 'bg-[#2563EB] text-white'
+                              }`}
+                            >
+                              {cmt.resolved ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                            </button>
+                            {openCommentId === cmt.id && (
+                              <div className="mt-1.5 w-56 rounded-xl bg-white border border-slate-200 shadow-xl p-2.5 text-slate-900 space-y-2">
+                                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                  <span className="font-semibold">{cmt.author}</span>
+                                  <button type="button" onClick={() => setOpenCommentId(null)}>
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <p className="text-xs m-0 leading-snug">{cmt.text}</p>
+                                <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      dispatch({
+                                        type: 'UPDATE_COMMENT',
+                                        commentId: cmt.id,
+                                        patch: { resolved: !cmt.resolved },
+                                      })
+                                    }
+                                    className="font-semibold text-blue-600 hover:underline cursor-pointer"
+                                  >
+                                    {cmt.resolved ? 'Reopen' : 'Resolve'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      dispatch({ type: 'DELETE_COMMENT', commentId: cmt.id });
+                                      setOpenCommentId(null);
+                                    }}
+                                    className="font-semibold text-rose-600 hover:underline cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+
+                        {/* Draft Comment Popover */}
+                        {draftComment && (
+                          <div
+                            style={{ left: Math.min(artboardWidth - 230, draftComment.x), top: draftComment.y }}
+                            className="absolute z-[930] w-56 rounded-xl bg-white border border-slate-300 shadow-2xl p-2.5 space-y-2"
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
+                              <MessageSquare className="w-3.5 h-3.5 text-blue-600" /> Add Note
+                            </div>
+                            <textarea
+                              rows={2}
+                              autoFocus
+                              value={draftComment.text}
+                              onChange={(e) => setDraftComment({ ...draftComment, text: e.target.value })}
+                              placeholder="Write design feedback..."
+                              className="w-full p-1.5 text-xs border border-slate-200 rounded bg-slate-50 focus:bg-white"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDraftComment(null)}
+                                className="px-2 py-1 text-[11px] text-slate-600 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (draftComment.text.trim()) {
+                                    dispatch({
+                                      type: 'ADD_COMMENT',
+                                      x: draftComment.x,
+                                      y: draftComment.y,
+                                      text: draftComment.text,
+                                    });
+                                  }
+                                  setDraftComment(null);
+                                  onUpdateWorkspace({ activeTool: 'select' });
+                                }}
+                                className="px-2.5 py-1 rounded bg-[#2563EB] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Post
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Floating Figma UI3-Style Bottom Action Dock (Compact & Medium touch devices) */}
+              {!isWide && !anySheetOpenOnCompact && (
+                <div className="fixed left-1/2 -translate-x-1/2 safe-bottom-offset z-30 flex flex-col items-center gap-2 max-w-[calc(100vw-20px)]">
+                  {toolPickerOpen && (
+                    <div className="p-2 rounded-2xl bg-[#181A1F]/95 border border-[#323744] shadow-2xl grid grid-cols-4 gap-1 w-[292px] max-w-[calc(100vw-24px)] text-slate-100">
+                      {CANVAS_TOOLS.map((tool) => {
+                        const Icon = tool.icon;
+                        const active = workspace.activeTool === tool.id;
+                        return (
+                          <button
+                            key={tool.id}
+                            type="button"
+                            onClick={() => handleSelectTool(tool.id)}
+                            className={`min-h-[48px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
+                              active ? 'bg-[#2563EB] text-white' : 'hover:bg-[#2A2F3A] text-slate-300'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                            <span>{tool.short}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
-                  <div className="flex items-start">
-                    {/* Left Vertical Ruler */}
-                    {workspace.showRulers && (
-                      <div
-                        style={{ height: artboardHeight * workspace.zoom }}
-                        className="w-6 bg-white/90 border border-r-0 border-slate-300 relative overflow-hidden select-none text-[9px] font-mono text-slate-400 shrink-0"
-                      >
-                        {rulerTicksY.map((tick) => (
-                          <div
-                            key={tick}
-                            style={{ top: tick * workspace.zoom }}
-                            className="absolute left-0 right-0 border-t border-slate-300 pt-0.5 text-center tabular-nums"
-                          >
-                            {tick}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                  <nav
+                    aria-label="Canvas quick dock"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-[#181A1F]/95 border border-[#323744] shadow-2xl text-slate-200 backdrop-blur-md"
+                  >
+                    <button
+                      data-touch-target
+                      type="button"
+                      onClick={() => openExclusiveSheet('left', { leftSection: 'layers' })}
+                      className={`h-11 px-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+                        workspace.leftOpen && workspace.leftSection === 'layers'
+                          ? 'bg-[#2B303B] text-white'
+                          : 'hover:bg-[#252932] text-slate-300'
+                      }`}
+                    >
+                      <Layers className="w-4 h-4" />
+                      <span>Layers</span>
+                    </button>
 
-                    {/* Artboard Wrapper */}
-                    <div>
-                      {/* Clickable Screen Header (opens Screen Properties in Inspector) */}
-                      <div
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          dispatch({ type: 'CLEAR_SELECTION' });
-                          onUpdateWorkspace({ selectionTarget: 'screen', rightOpen: true });
-                        }}
-                        style={{ width: artboardWidth * workspace.zoom }}
-                        className="mb-1.5 flex items-center justify-between text-[11px] cursor-pointer group"
-                      >
-                        <span className="font-semibold text-slate-700 group-hover:text-blue-600 transition-colors">
-                          {activePage.name} <span className="font-mono text-slate-400">({activePage.slug})</span>
-                        </span>
-                        <span className="font-mono text-slate-400 tabular-nums">
-                          {artboardWidth} × {artboardHeight}px
-                        </span>
-                      </div>
+                    <button
+                      data-touch-target
+                      type="button"
+                      onClick={() => openExclusiveSheet('left', { leftSection: 'components' })}
+                      className="h-11 px-2.5 rounded-xl hover:bg-[#252932] text-slate-300 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Insert</span>
+                    </button>
 
-                      <div
-                        style={{
-                          width: artboardWidth * workspace.zoom,
-                          height: artboardHeight * workspace.zoom,
-                        }}
-                      >
-                        <div
-                          ref={artboardRef}
-                          onClick={handleArtboardClick}
-                          onDragOver={(e) => e.preventDefault()}
-                          onDrop={handleDropFromPalette}
-                          style={{
-                            width: artboardWidth,
-                            height: artboardHeight,
-                            transform: `scale(${workspace.zoom})`,
-                            transformOrigin: 'top left',
-                            backgroundColor:
-                              activePage.backgroundColor || (isDarkCanvas ? '#0B1120' : '#F8FAFC'),
-                            backgroundImage: workspace.showGrid
-                              ? isDarkCanvas
-                                ? 'linear-gradient(to right, rgba(148,163,184,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.08) 1px, transparent 1px)'
-                                : 'linear-gradient(to right, rgba(15,23,42,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,23,42,0.05) 1px, transparent 1px)'
-                              : undefined,
-                            backgroundSize: '24px 24px',
-                          }}
-                          className="relative touch-none rounded-xl border border-slate-300 shadow-xl overflow-hidden"
-                        >
-                          {/* Smart Alignment Guides */}
-                          {workspace.showGuides && guides.x !== null && (
-                            <div
-                              className="absolute top-0 bottom-0 w-px bg-blue-500 z-40 pointer-events-none"
-                              style={{ left: guides.x }}
-                            />
-                          )}
-                          {workspace.showGuides && guides.y !== null && (
-                            <div
-                              className="absolute left-0 right-0 h-px bg-blue-500 z-40 pointer-events-none"
-                              style={{ top: guides.y }}
-                            />
-                          )}
+                    <button
+                      data-touch-target
+                      type="button"
+                      onClick={() => setToolPickerOpen((v) => !v)}
+                      aria-expanded={toolPickerOpen}
+                      className="h-11 px-3 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer shadow-md"
+                    >
+                      <ActiveToolIcon className="w-4 h-4" />
+                      <span>{activeToolDef.short}</span>
+                    </button>
 
-                          {/* Empty Screen Quick Starter */}
-                          {activePage.elements.length === 0 && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 pointer-events-auto"
-                            >
-                              <div className="max-w-md bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-                                <div className="text-sm font-display font-bold text-slate-900">
-                                  "{activePage.name}" Artboard Ready
-                                </div>
-                                <p className="text-xs text-slate-500">
-                                  Select any tool in the Top Toolbar (Frame, Text, Shapes, Image), drag blocks from the Left Panel, or load a starter layout.
-                                </p>
-                                <div className="grid grid-cols-3 gap-2">
-                                  {(
-                                    [
-                                      { id: 'saas_landing', label: 'SaaS' },
-                                      { id: 'dashboard', label: 'Dashboard' },
-                                      { id: 'storefront', label: 'Storefront' },
-                                    ] as const
-                                  ).map((tpl) => (
-                                    <button data-touch-target
-                                      key={tpl.id}
-                                      type="button"
-                                      onClick={() =>
-                                        dispatch({
-                                          type: 'APPLY_WIREFRAME_TEMPLATE',
-                                          pageId: activePage.id,
-                                          templateId: tpl.id,
-                                        })
-                                      }
-                                      className="px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-blue-500 hover:bg-blue-50 text-xs font-semibold text-slate-800"
-                                    >
-                                      {tpl.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-                          )}
+                    <button
+                      data-touch-target
+                      type="button"
+                      onClick={() =>
+                        openExclusiveSheet('right', {
+                          selectionTarget: selectedIds.length > 0 ? 'element' : 'screen',
+                        })
+                      }
+                      className={`h-11 px-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+                        workspace.rightOpen ? 'bg-[#2B303B] text-white' : 'hover:bg-[#252932] text-slate-300'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      <span>Inspect</span>
+                    </button>
 
-                          {selectionRect && (selectionRect.width >= 4 || selectionRect.height >= 4) && (
-                            <div
-                              aria-hidden="true"
-                              className="absolute z-[9999] border border-blue-500 bg-blue-500/10 pointer-events-none"
-                              style={{ left: selectionRect.x, top: selectionRect.y, width: selectionRect.width, height: selectionRect.height }}
-                            />
-                          )}
-
-                          {/* Canvas Elements */}
-                          {activePage.elements
-                            .filter((el) => el.visible)
-                            .sort((a, b) => a.zIndex - b.zIndex)
-                            .map((el) => {
-                              const isSelected = selectedIds.includes(el.id);
-                              return (
-                                <div
-                                  key={el.id}
-                                  onPointerDown={(e) => startMove(e, el)}
-                                  onClick={(e) => e.stopPropagation()}
-                                  style={{
-                                    left: el.frame.x,
-                                    top: el.frame.y,
-                                    width: el.frame.width,
-                                    height: el.frame.height,
-                                    zIndex: el.zIndex,
-                                  }}
-                                  className={`absolute group touch-none select-none ${
-                                    workspace.activeTool === 'pan' || spacePressed
-                                      ? 'cursor-grab'
-                                      : el.locked
-                                      ? 'cursor-not-allowed'
-                                      : 'cursor-move'
-                                  } ${isSelected ? 'ring-2 ring-blue-600' : 'hover:ring-1 hover:ring-blue-400/70'}`}
-                                >
-                                  <CanvasElementRenderer
-                                    element={el}
-                                    designSystem={project.designSystem}
-                                    pages={project.pages}
-                                    mode={workspace.canvasMode}
-                                    breakpoint="desktop"
-                                  />
-
-                                  {isSelected && !el.locked && (
-                                    <>
-                                      <div className="absolute -top-5 left-0 bg-blue-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded-t whitespace-nowrap pointer-events-none tabular-nums">
-                                        {el.name} · {el.frame.width}×{el.frame.height}
-                                      </div>
-                                      {['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((dir) => {
-                                        const posStyle: React.CSSProperties = {
-                                          top: dir.includes('n')
-                                            ? -22
-                                            : dir.includes('s')
-                                            ? 'calc(100% - 22px)'
-                                            : 'calc(50% - 22px)',
-                                          left: dir.includes('w')
-                                            ? -22
-                                            : dir.includes('e')
-                                            ? 'calc(100% - 22px)'
-                                            : 'calc(50% - 22px)',
-                                          cursor: `${dir}-resize`,
-                                        };
-                                        return (
-                                          <button data-touch-target
-                                            key={dir}
-                                            type="button"
-                                            aria-label={`Resize ${el.name} from ${dir.toUpperCase()} handle`}
-                                            title={`Resize ${dir.toUpperCase()}`}
-                                            onPointerDown={(e) => startResize(e, el, dir)}
-                                            onClick={(e) => e.stopPropagation()}
-                                            onKeyDown={(e) => {
-                                              const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
-                                              const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
-                                              if ((!horizontal && !vertical) || (horizontal && !dir.includes('e') && !dir.includes('w')) || (vertical && !dir.includes('n') && !dir.includes('s'))) return;
-                                              e.preventDefault();
-                                              e.stopPropagation();
-                                              const step = e.shiftKey ? 1 : 8;
-                                              const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? step : -step;
-                                              const frame = { ...el.frame };
-                                              if (horizontal && dir.includes('e')) frame.width = Math.max(48, frame.width + delta);
-                                              if (horizontal && dir.includes('w')) {
-                                                const nextWidth = Math.max(48, frame.width - delta);
-                                                frame.x += frame.width - nextWidth;
-                                                frame.width = nextWidth;
-                                              }
-                                              if (vertical && dir.includes('s')) frame.height = Math.max(32, frame.height + delta);
-                                              if (vertical && dir.includes('n')) {
-                                                const nextHeight = Math.max(32, frame.height - delta);
-                                                frame.y += frame.height - nextHeight;
-                                                frame.height = nextHeight;
-                                              }
-                                              dispatch({ type: 'UPDATE_ELEMENT_FRAME', id: el.id, frame, skipHistory: true });
-                                              dispatch({ type: 'COMMIT_ELEMENT_FRAME_EDIT', beforeFrames: [{ id: el.id, frame: el.frame }] });
-                                            }}
-                                            style={posStyle}
-                                            className="absolute w-11 h-11 touch-none bg-transparent border-0 p-0 z-30 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-full"
-                                          >
-                                            <span aria-hidden="true" className="w-2.5 h-2.5 bg-white border-2 border-blue-600 rounded-xs" />
-                                          </button>
-                                        );
-                                      })}
-                                    </>
-                                  )}
-                                </div>
-                              );
-                            })}
-
-                          {/* Canvas Comment Pins */}
-                          {pageComments.map((c, idx) => (
-                            <div
-                              key={c.id}
-                              style={{ left: c.x, top: c.y }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenCommentId((prev) => (prev === c.id ? null : c.id));
-                              }}
-                              className="absolute z-40 -translate-x-1/2 -translate-y-1/2"
-                            >
-                              <button data-touch-target
-                                type="button"
-                                className={`w-7 h-7 rounded-full shadow-md border-2 border-white flex items-center justify-center text-[11px] font-bold cursor-pointer ${
-                                  c.resolved ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'
-                                }`}
-                                title={c.text}
-                              >
-                                {idx + 1}
-                              </button>
-
-                              {openCommentId === c.id && (
-                                <div
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="mt-1.5 w-56 bg-white rounded-xl border border-slate-200 shadow-xl p-2.5 text-xs space-y-2"
-                                >
-                                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                                    <span className="font-semibold text-slate-800">{c.author}</span>
-                                    <button data-touch-target
-                                      type="button"
-                                      onClick={() => setOpenCommentId(null)}
-                                      className="text-slate-400 hover:text-slate-700"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                  <p className="text-slate-800 leading-snug">{c.text}</p>
-                                  <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                                    <button data-touch-target
-                                      type="button"
-                                      onClick={() =>
-                                        dispatch({
-                                          type: 'UPDATE_COMMENT',
-                                          commentId: c.id,
-                                          patch: { resolved: !c.resolved },
-                                        })
-                                      }
-                                      className="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1"
-                                    >
-                                      <Check className="w-3 h-3" />
-                                      <span>{c.resolved ? 'Reopen' : 'Resolve'}</span>
-                                    </button>
-                                    <button data-touch-target
-                                      type="button"
-                                      onClick={() => {
-                                        dispatch({ type: 'DELETE_COMMENT', commentId: c.id });
-                                        setOpenCommentId(null);
-                                      }}
-                                      className="text-[11px] text-red-600 hover:underline"
-                                    >
-                                      Delete
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-
-                          {/* Draft Comment Popover */}
-                          {draftComment && (
-                            <div
-                              style={{ left: draftComment.x, top: draftComment.y }}
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute z-50 w-60 bg-white rounded-xl border border-blue-500 shadow-2xl p-2.5 text-xs space-y-2"
-                            >
-                              <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-                                <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
-                                <span>Add Canvas Comment</span>
-                              </div>
-                              <textarea
-                                rows={2}
-                                autoFocus
-                                value={draftComment.text}
-                                onChange={(e) =>
-                                  setDraftComment((prev) => (prev ? { ...prev, text: e.target.value } : null))
-                                }
-                                placeholder="Write feedback or note..."
-                                className="w-full px-2 py-1.5 border border-slate-300 rounded text-xs"
-                              />
-                              <div className="flex justify-end gap-1.5">
-                                <button data-touch-target
-                                  type="button"
-                                  onClick={() => setDraftComment(null)}
-                                  className="px-2 py-1 text-[11px] text-slate-600"
-                                >
-                                  Cancel
-                                </button>
-                                <button data-touch-target
-                                  type="button"
-                                  onClick={() => {
-                                    if (draftComment.text.trim()) {
-                                      dispatch({
-                                        type: 'ADD_COMMENT',
-                                        x: draftComment.x,
-                                        y: draftComment.y,
-                                        text: draftComment.text.trim(),
-                                      });
-                                    }
-                                    setDraftComment(null);
-                                    onUpdateWorkspace({ activeTool: 'select' });
-                                  }}
-                                  className="px-2.5 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold"
-                                >
-                                  Post
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                    <button
+                      data-touch-target
+                      type="button"
+                      onClick={() => openExclusiveSheet('bottom', { bottomTab: 'pages' })}
+                      className={`h-11 px-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+                        workspace.bottomOpen ? 'bg-[#2B303B] text-white' : 'hover:bg-[#252932] text-slate-300'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>Pages</span>
+                    </button>
+                  </nav>
                 </div>
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* 5. BOTTOM WORKSPACE PANEL */}
-          <BottomWorkspacePanel
-            presentation={workspaceLayout.bottomPanel}
-            project={project}
-            activePage={activePage}
-            selectedIds={selectedIds}
-            workspace={workspace}
-            dispatch={dispatch}
-            onUpdateWorkspace={onUpdateWorkspace}
-          />
-        </div>
-
-        {/* 4. RIGHT PROPERTIES INSPECTOR */}
-        {workspace.rightOpen && (
-          <PropertiesInspector
-            presentation={workspaceLayout.rightPanel}
-            selectedElements={selectedElements}
-            selectionTarget={workspace.selectionTarget}
-            activePage={activePage}
-            metadata={project.metadata}
-            designSystem={project.designSystem}
-            pages={project.pages}
-            panelWidth={workspace.rightWidth}
-            onResizeWidth={(rightWidth) => onUpdateWorkspace({ rightWidth })}
-            onClose={() => onUpdateWorkspace({ rightOpen: false })}
-            onSelectScreen={() => {
-              dispatch({ type: 'CLEAR_SELECTION' });
-              onUpdateWorkspace({ selectionTarget: 'screen' });
-            }}
-            onSetDesignSystem={(baseSystem: BaseDesignSystem) => dispatch({ type: 'SET_DESIGN_SYSTEM', baseSystem })}
-            onUpdateDesignSystem={(patch: Partial<DesignSystemConfig>) =>
-              dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch })
-            }
-            onUpdateElements={(ids, updater) => dispatch({ type: 'UPDATE_ELEMENTS', ids, updater })}
-            onUpdatePage={(pageId, patch) => dispatch({ type: 'UPDATE_PAGE', pageId, patch })}
-            onUpdateMetadata={(patch) => dispatch({ type: 'UPDATE_METADATA', patch })}
-            onAlignSelected={(alignment) => dispatch({ type: 'ALIGN_SELECTED', alignment })}
-            onGroupSelected={() => dispatch({ type: 'GROUP_SELECTED' })}
-            onUngroupSelected={() => dispatch({ type: 'UNGROUP_SELECTED' })}
-          />
-        )}
-      </div>
-
-      {/* FULLSCREEN OVERLAYS FOR BOTTOM PANEL TABS (User Flow, Wireframes, Pages) */}
-      {workspace.bottomFullscreen !== 'none' && (
-        <div className="fixed inset-0 z-50 bg-white flex flex-col">
-          <div className="h-12 px-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
-            <span className="font-display font-bold text-sm">
-              {workspace.bottomFullscreen === 'user_flow'
-                ? 'Fullscreen User Flow & Sitemap Architecture'
-                : workspace.bottomFullscreen === 'wireframes'
-                ? 'Fullscreen Wireframe Designer'
-                : `Fullscreen Pages Overview · ${project.metadata.name}`}
-            </span>
-            <button data-touch-target
-              type="button"
-              onClick={() => onUpdateWorkspace({ bottomFullscreen: 'none' })}
-              className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Return to Canvas</span>
-            </button>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-hidden">
-            {workspace.bottomFullscreen === 'user_flow' && (
-              <SitemapBuilderView
-                pages={project.pages}
-                activePageId={activePage.id}
+              {/* Bottom Dock / Sheet */}
+              <BottomWorkspacePanel
+                project={project}
+                activePage={activePage}
+                workspace={workspace}
+                presentation={layout.bottomPanel}
+                onUpdateWorkspace={onUpdateWorkspace}
                 onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
-                onAddPage={(name, parentId) => dispatch({ type: 'ADD_PAGE', name, parentId })}
-                onUpdatePage={(pageId, patch) => dispatch({ type: 'UPDATE_PAGE', pageId, patch })}
+                onSetHomePage={(pageId) => dispatch({ type: 'SET_HOME_PAGE', pageId })}
+                onAddPage={(name, template) => dispatch({ type: 'ADD_PAGE', name, template })}
+                onRenamePage={(pageId, name) => dispatch({ type: 'UPDATE_PAGE', pageId, patch: { name } })}
+                onReorderPage={(fromIndex, toIndex) =>
+                  dispatch({ type: 'REORDER_PAGE_LIST', fromIndex, toIndex })
+                }
                 onDuplicatePage={(pageId) => dispatch({ type: 'DUPLICATE_PAGE', pageId })}
                 onDeletePage={(pageId) => dispatch({ type: 'DELETE_PAGE', pageId })}
-                onTogglePageLink={(fromPageId, toPageId) =>
-                  dispatch({ type: 'TOGGLE_PAGE_LINK', fromPageId, toPageId })
-                }
-                onOpenWireframe={(pageId) => {
-                  dispatch({ type: 'SET_ACTIVE_PAGE', pageId });
-                  onUpdateWorkspace({ bottomFullscreen: 'wireframes' });
-                }}
-                onContinueToWireframe={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
-              />
-            )}
-
-            {workspace.bottomFullscreen === 'wireframes' && (
-              <WireframeDesignerView
-                pages={project.pages}
-                activePage={activePage}
-                designSystem={project.designSystem}
-                onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
-                onApplyTemplate={(pageId, templateId) =>
+                onApplyWireframeTemplate={(pageId, templateId) =>
                   dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId, templateId })
                 }
-                onAddBlock={(elementType) => dispatch({ type: 'ADD_ELEMENT', elementType })}
                 onReorderElements={(pageId, fromIndex, toIndex) =>
                   dispatch({ type: 'REORDER_PAGE_ELEMENTS', pageId, fromIndex, toIndex })
                 }
-                onDeleteElement={(id) => {
-                  dispatch({ type: 'SELECT_ELEMENTS', ids: [id] });
-                  dispatch({ type: 'DELETE_SELECTED' });
+                onTogglePageLink={(fromPageId, toPageId) =>
+                  dispatch({ type: 'TOGGLE_PAGE_LINK', fromPageId, toPageId })
+                }
+                onUpdateFlowEdgeLabel={(fromPageId, toPageId, label) =>
+                  dispatch({ type: 'UPDATE_PAGE_FLOW_EDGE', fromPageId, toPageId, label })
+                }
+                onSelectElement={(pageId, elementId) => {
+                  dispatch({ type: 'SET_ACTIVE_PAGE', pageId });
+                  dispatch({ type: 'SELECT_ELEMENTS', ids: [elementId] });
+                  openExclusiveSheet('right', { rightOpen: true, selectionTarget: 'element' });
                 }}
-                onContinueToCanvas={() => onUpdateWorkspace({ bottomFullscreen: 'none', previewMode: 'canvas' })}
               />
-            )}
+            </div>
 
-            {workspace.bottomFullscreen === 'pages' && (
-              <div className="h-full overflow-y-auto studio-scroll bg-slate-100 p-6">
-                <div className="max-w-6xl mx-auto space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h2 className="font-display font-bold text-lg text-slate-900">
-                        All Application Screens ({project.pages.length})
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Click any screen to open it directly on the Canvas, or add and duplicate screens here.
-                      </p>
-                    </div>
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => dispatch({ type: 'ADD_PAGE', name: `Screen ${project.pages.length + 1}` })}
-                      className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Screen</span>
-                    </button>
-                  </div>
+            {/* Right Properties Inspector */}
+            <PropertiesInspector
+              project={project}
+              activePage={activePage}
+              selectedElements={selectedElements}
+              workspace={workspace}
+              presentation={layout.rightPanel}
+              viewportWidth={viewportSize.width}
+              onUpdateWorkspace={onUpdateWorkspace}
+              onUpdateElements={(ids, updater) => dispatch({ type: 'UPDATE_ELEMENTS', ids, updater })}
+              onUpdatePage={(pageId, patch) => dispatch({ type: 'UPDATE_PAGE', pageId, patch })}
+              onSetHomePage={(pageId) => dispatch({ type: 'SET_HOME_PAGE', pageId })}
+              onUpdateMetadata={(patch) => dispatch({ type: 'UPDATE_METADATA', patch })}
+              onUpdateDesignSystem={(patch) => dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch })}
+              onAlignSelected={(alignment) => dispatch({ type: 'ALIGN_SELECTED', alignment })}
+              onDistributeSelected={(axis) => dispatch({ type: 'DISTRIBUTE_SELECTED', axis })}
+              onGroupSelected={() => dispatch({ type: 'GROUP_SELECTED' })}
+              onUngroupSelected={() => dispatch({ type: 'UNGROUP_SELECTED' })}
+              onSaveReusable={(elementId, name, category) =>
+                dispatch({ type: 'SAVE_REUSABLE_COMPONENT', elementId, name, category })
+              }
+              onUpdateReusableMaster={(elementId) => {
+                const el = activePage.elements.find((item) => item.id === elementId);
+                if (!el || !el.sourceComponentId) return;
+                dispatch({
+                  type: 'UPDATE_REUSABLE_COMPONENT',
+                  componentId: el.sourceComponentId,
+                  patch: {
+                    templatePatch: {
+                      content: el.content,
+                      appearance: el.appearance,
+                      layout: el.layout,
+                      advanced: el.advanced,
+                    },
+                  },
+                });
+              }}
+              onDetachReusable={(elementId) => dispatch({ type: 'DETACH_REUSABLE_INSTANCE', elementId })}
+              onToggleSavedColor={(color) => dispatch({ type: 'TOGGLE_SAVED_COLOR', color })}
+              onRecordRecentColor={(color) => dispatch({ type: 'RECORD_RECENT_COLOR', color })}
+              onDuplicateSelected={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
+              onDeleteSelected={() => dispatch({ type: 'DELETE_SELECTED' })}
+              onCopyToPage={(targetPageId) => dispatch({ type: 'COPY_ELEMENTS_TO_PAGE', targetPageId })}
+            />
+          </>
+        )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {project.pages
-                      .slice()
-                      .sort((a, b) => a.order - b.order)
-                      .map((pg) => (
-                        <div
-                          key={pg.id}
-                          className={`bg-white rounded-xl border p-4 space-y-3 ${
-                            pg.id === activePage.id ? 'border-blue-600 ring-1 ring-blue-600' : 'border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="font-display font-bold text-sm text-slate-900 truncate">{pg.name}</div>
-                              <div className="text-xs font-mono text-slate-500">{pg.slug}</div>
-                            </div>
-                            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-                              {pg.elements.length} blocks
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-600 line-clamp-2">{pg.description}</p>
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                            <button data-touch-target
-                              type="button"
-                              onClick={() => {
-                                dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id });
-                                onUpdateWorkspace({ bottomFullscreen: 'none', previewMode: 'canvas' });
-                              }}
-                              className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                            >
-                              Open in Canvas
-                            </button>
-                            <div className="flex items-center gap-1">
-                              <button data-touch-target
-                                type="button"
-                                onClick={() => dispatch({ type: 'DUPLICATE_PAGE', pageId: pg.id })}
-                                className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-600"
-                                title="Duplicate"
-                              >
-                                <CopyPlus className="w-3.5 h-3.5" />
-                              </button>
-                              {project.pages.length > 1 && (
-                                <button data-touch-target
-                                  type="button"
-                                  onClick={() => dispatch({ type: 'DELETE_PAGE', pageId: pg.id })}
-                                  className="p-1.5 rounded border border-slate-200 hover:bg-red-50 text-red-600"
-                                  title="Delete"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              </div>
-            )}
+        {/* Fullscreen Sitemap / Wireframe Overlay */}
+        {workspace.bottomFullscreen !== 'none' && workspace.previewMode === 'canvas' && (
+          <div className="fixed inset-0 z-50 bg-slate-100 flex flex-col">
+            <div className="min-h-[48px] px-4 bg-[#181A1F] text-white border-b border-[#2D313B] flex items-center justify-between gap-2 shrink-0">
+              <span className="font-display font-bold text-sm capitalize">
+                {workspace.bottomFullscreen.replace('_', ' ')} · {project.metadata.name}
+              </span>
+              <button
+                data-touch-target
+                type="button"
+                onClick={() => onUpdateWorkspace({ bottomFullscreen: 'none' })}
+                className="h-9 px-3 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> Return to Canvas
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {workspace.bottomFullscreen === 'wireframes' ? (
+                <WireframeDesignerView
+                  pages={project.pages}
+                  activePage={activePage}
+                  designSystem={project.designSystem}
+                  onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
+                  onApplyTemplate={(pageId, templateId) =>
+                    dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId, templateId })
+                  }
+                  onAddBlock={(elementType) => dispatch({ type: 'ADD_ELEMENT', elementType })}
+                  onReorderElements={(pageId, fromIndex, toIndex) =>
+                    dispatch({ type: 'REORDER_PAGE_ELEMENTS', pageId, fromIndex, toIndex })
+                  }
+                  onDeleteElement={(id) => {
+                    dispatch({ type: 'SELECT_ELEMENTS', ids: [id] });
+                    dispatch({ type: 'DELETE_SELECTED' });
+                  }}
+                  onContinueToCanvas={() => onUpdateWorkspace({ bottomFullscreen: 'none' })}
+                />
+              ) : (
+                <SitemapBuilderView
+                  pages={project.pages}
+                  activePageId={activePage.id}
+                  onSelectPage={(pageId) => dispatch({ type: 'SET_ACTIVE_PAGE', pageId })}
+                  onAddPage={(name, parentId) => dispatch({ type: 'ADD_PAGE', name, parentId })}
+                  onUpdatePage={(pageId, patch) => dispatch({ type: 'UPDATE_PAGE', pageId, patch })}
+                  onDuplicatePage={(pageId) => dispatch({ type: 'DUPLICATE_PAGE', pageId })}
+                  onDeletePage={(pageId) => dispatch({ type: 'DELETE_PAGE', pageId })}
+                  onTogglePageLink={(fromPageId, toPageId) =>
+                    dispatch({ type: 'TOGGLE_PAGE_LINK', fromPageId, toPageId })
+                  }
+                  onOpenWireframe={(pageId) => {
+                    dispatch({ type: 'SET_ACTIVE_PAGE', pageId });
+                    onUpdateWorkspace({ bottomFullscreen: 'wireframes' });
+                  }}
+                  onContinueToWireframe={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

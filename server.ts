@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { bundleCodeProject, clonePublicGitRepository, VirtualCodeFile } from './server/codeRuntime';
+import { bundleCodeProject, VirtualCodeFile } from './server/codeRuntime';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,22 +37,6 @@ async function startServer() {
   const app = express();
   app.use('/api/code/bundle', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '2mb' }));
-
-  app.post('/api/code/import-git', async (req, res) => {
-    const repoUrl = typeof req.body?.repoUrl === 'string' ? req.body.repoUrl.trim() : '';
-    if (!repoUrl) {
-      res.status(400).json({ error: 'Please enter a valid public https:// Git repository URL.' });
-      return;
-    }
-    try {
-      const files = await clonePublicGitRepository(repoUrl);
-      res.json({ files });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Failed to import Git repository.',
-      });
-    }
-  });
 
   app.post('/api/code/bundle', async (req, res) => {
     const filesObj = req.body?.files;

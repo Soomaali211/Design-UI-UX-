@@ -19,6 +19,7 @@ export type StartingPointMode = 'template' | 'blank' | 'ai';
 export type BreakpointMode = 'desktop' | 'tablet' | 'mobile';
 
 export type LeftNavSection =
+  | 'menu'
   | 'select'
   | 'layers'
   | 'components'
@@ -35,7 +36,10 @@ export type CanvasToolId =
   | 'move'
   | 'pan'
   | 'frame'
+  | 'section'
+  | 'container'
   | 'text'
+  | 'button'
   | 'shapes'
   | 'image'
   | 'components'
@@ -43,7 +47,7 @@ export type CanvasToolId =
 
 export type WorkspacePreviewMode = 'canvas' | 'responsive' | 'prototype';
 
-export type BottomWorkspaceTab = 'pages' | 'wireframes' | 'user_flow';
+export type BottomWorkspaceTab = 'pages' | 'wireframes' | 'user_flow' | 'interactions' | 'validation';
 
 export interface WorkspaceState {
   leftOpen: boolean;
@@ -54,7 +58,9 @@ export interface WorkspaceState {
   bottomOpen: boolean;
   bottomHeight: number;
   bottomTab: BottomWorkspaceTab;
-  bottomFullscreen: 'none' | BottomWorkspaceTab;
+  bottomFullscreen: 'none' | 'pages' | 'wireframes' | 'user_flow';
+  panelOrder?: 'standard' | 'swapped';
+  bottomDockPosition?: 'bottom' | 'top';
   activeTool: CanvasToolId;
   canvasMode: 'design' | 'wireframe';
   previewMode: WorkspacePreviewMode;
@@ -96,155 +102,79 @@ export type FontFamilyOption =
 export type ShadowLevel = 'none' | 'subtle' | 'medium' | 'elevated' | 'brutalist';
 
 export type ElementType =
+  // Basic
+  | 'heading'
+  | 'text'
+  | 'button'
+  | 'image'
+  | 'icon'
+  | 'divider'
+  | 'spacer'
+  // Layout
+  | 'section'
+  | 'container'
+  | 'grid'
+  | 'row'
+  | 'column'
+  | 'stack'
+  | 'sidebar'
+  // Navigation
   | 'header'
   | 'navbar'
-  | 'sidebar'
-  | 'hero'
-  | 'section'
-  | 'grid'
-  | 'card'
-  | 'pricing'
-  | 'form'
-  | 'table'
-  | 'chart'
-  | 'button'
-  | 'text'
-  | 'image'
-  | 'search_bar'
+  | 'footer'
+  | 'breadcrumb'
   | 'tabs'
   | 'dropdown'
+  // Content
+  | 'hero'
+  | 'card'
+  | 'stat_card'
+  | 'pricing'
+  | 'list'
+  | 'badge'
+  | 'avatar'
+  // Forms
+  | 'form'
+  | 'input'
+  | 'textarea'
+  | 'select_input'
+  | 'checkbox'
+  | 'radio'
+  | 'toggle'
+  // Interactive
   | 'modal_trigger'
-  | 'footer';
+  | 'dialog'
+  | 'accordion'
+  | 'tooltip'
+  | 'pagination'
+  | 'search_bar'
+  // Data Visualization
+  | 'table'
+  | 'chart';
 
-export type ApplicationCategoryType = 'standard' | 'gis' | 'code';
+export type ComponentPaletteCategory =
+  | 'Basic'
+  | 'Layout'
+  | 'Navigation'
+  | 'Content'
+  | 'Forms'
+  | 'Interactive'
+  | 'Data Visualization';
 
-export type GISApplicationType =
-  | 'web_gis'
-  | 'mobile_gis'
-  | 'desktop_gis'
-  | 'cross_platform_gis';
+export type DesignColorTokenKey =
+  | 'primaryColor'
+  | 'secondaryColor'
+  | 'accentColor'
+  | 'backgroundColor'
+  | 'surfaceColor'
+  | 'textColor'
+  | 'mutedColor'
+  | 'borderColor'
+  | 'successColor'
+  | 'warningColor'
+  | 'errorColor';
 
-export type GISMapLayout =
-  | 'map_first'
-  | 'map_sidebar'
-  | 'map_dashboard'
-  | 'field_collection'
-  | 'map_attribute_table';
-
-export type GISMapProvider = 'osm' | 'maplibre' | 'custom';
-
-export type GISBasemapStyle =
-  | 'streets'
-  | 'satellite'
-  | 'terrain'
-  | 'light'
-  | 'dark'
-  | 'custom';
-
-export type GISCoordinateSystem = 'EPSG:4326' | 'EPSG:3857' | 'UTM' | 'custom';
-
-export type GISCapabilityId =
-  | 'gps_geolocation'
-  | 'offline_maps'
-  | 'layer_management'
-  | 'feature_editing'
-  | 'point_drawing'
-  | 'line_drawing'
-  | 'polygon_drawing'
-  | 'area_measurement'
-  | 'distance_measurement'
-  | 'spatial_search'
-  | 'attribute_tables'
-  | 'map_export'
-  | 'geospatial_data_import';
-
-export type GISGeometryType = 'Point' | 'LineString' | 'Polygon';
-
-export interface GISFeature {
-  id: string;
-  geometryType: GISGeometryType;
-  coordinates: unknown;
-  properties: Record<string, string | number | boolean>;
-}
-
-export interface GISLayerStyle {
-  fillColor: string;
-  strokeColor: string;
-  strokeWidth: number;
-  radius: number;
-  dashed?: boolean;
-}
-
-export interface GISLayer {
-  id: string;
-  name: string;
-  description?: string;
-  geometryType: GISGeometryType;
-  visible: boolean;
-  opacity: number;
-  zIndex: number;
-  style: GISLayerStyle;
-  features: GISFeature[];
-}
-
-export interface GISProjectConfig {
-  applicationType: 'gis';
-  gisApplicationType: GISApplicationType;
-  mapLayout: GISMapLayout;
-  mapProvider: GISMapProvider;
-  customTileUrl?: string;
-  basemapStyle: GISBasemapStyle;
-  coordinateReferenceSystem: GISCoordinateSystem;
-  customCrsCode?: string;
-  enabledGISFeatures: GISCapabilityId[];
-  offlineSupport: boolean;
-  gpsSupport: boolean;
-  center: [number, number];
-  zoom: number;
-  layers: GISLayer[];
-}
-
-export type GISWorkspaceTool =
-  | 'select'
-  | 'pan'
-  | 'identify'
-  | 'draw_point'
-  | 'draw_line'
-  | 'draw_polygon'
-  | 'measure_distance'
-  | 'measure_area';
-
-export type GISLeftSection =
-  | 'layers'
-  | 'basemaps'
-  | 'data_sources'
-  | 'legend'
-  | 'tools'
-  | 'assets'
-  | 'structure';
-
-export type GISBottomTab =
-  | 'attribute_table'
-  | 'coordinates'
-  | 'layer_info'
-  | 'validation'
-  | 'user_flow';
-
-export interface GISWorkspaceState {
-  leftOpen: boolean;
-  leftWidth: number;
-  leftSection: GISLeftSection;
-  rightOpen: boolean;
-  rightWidth: number;
-  bottomOpen: boolean;
-  bottomHeight: number;
-  bottomTab: GISBottomTab;
-  activeTool: GISWorkspaceTool;
-  selectedLayerId: string | null;
-  selectedFeatureId: string | null;
-  cursorCoord: { lat: number; lng: number } | null;
-  offlinePreview: boolean;
-}
+export type ApplicationCategoryType = 'standard';
 
 export interface ProjectMetadata {
   id: string;
@@ -274,6 +204,16 @@ export interface DesignSystemConfig {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
+  backgroundColor?: string;
+  surfaceColor?: string;
+  textColor?: string;
+  mutedColor?: string;
+  borderColor?: string;
+  successColor?: string;
+  warningColor?: string;
+  errorColor?: string;
+  savedColors?: string[];
+  recentColors?: string[];
   radius: number;
   shadow: ShadowLevel;
   spacingUnit: number;
@@ -284,6 +224,10 @@ export interface ElementFrame {
   y: number;
   width: number;
   height: number;
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
 }
 
 export interface ElementLayoutProps {
@@ -296,13 +240,19 @@ export interface ElementLayoutProps {
   padding: number;
   margin: number;
   positionMode: 'free' | 'flow';
+  stackMode?: 'free' | 'v_stack' | 'h_stack' | 'grid';
 }
+
+export type TextPresetId = 'display' | 'h1' | 'h2' | 'h3' | 'body' | 'caption';
 
 export interface ElementAppearanceProps {
   background: string;
   gradient: string;
   textColor: string;
   borderColor: string;
+  backgroundToken?: DesignColorTokenKey;
+  textColorToken?: DesignColorTokenKey;
+  borderColorToken?: DesignColorTokenKey;
   borderWidth: number;
   borderRadius: number;
   shadow: ShadowLevel;
@@ -312,10 +262,28 @@ export interface ElementAppearanceProps {
   fontFamilyOverride?: FontFamilyOption;
   lineHeight?: number;
   letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  textDecoration?: 'none' | 'underline' | 'line-through';
+  textPreset?: TextPresetId;
   textAlign: 'left' | 'center' | 'right';
   objectFit: 'cover' | 'contain' | 'fill';
   objectPosition?: 'center' | 'top' | 'bottom' | 'left' | 'right';
 }
+
+export type InteractionActionType =
+  | 'none'
+  | 'navigate'
+  | 'open_modal'
+  | 'close_modal'
+  | 'open_menu'
+  | 'switch_tab'
+  | 'expand_accordion'
+  | 'toggle_visibility'
+  | 'external_url'
+  | 'toast'
+  | 'submit_form';
+
+export type ScreenTransitionType = 'none' | 'fade' | 'slide_left' | 'slide_up';
 
 export interface ElementAdvancedProps {
   hoverEffect: 'none' | 'lift' | 'glow' | 'tint';
@@ -324,9 +292,12 @@ export interface ElementAdvancedProps {
   hideOnMobile: boolean;
   hideOnTablet: boolean;
   hideOnDesktop: boolean;
-  interactionAction: 'none' | 'navigate' | 'open_modal' | 'toast' | 'submit_form';
+  interactionAction: InteractionActionType;
   targetPageId?: string;
+  targetElementId?: string;
+  externalUrl?: string;
   toastMessage?: string;
+  transition?: ScreenTransitionType;
 }
 
 export interface ElementContentProps {
@@ -337,6 +308,8 @@ export interface ElementContentProps {
   placeholder?: string;
   items?: string[];
   imageUrl?: string;
+  checked?: boolean;
+  iconName?: string;
 }
 
 export interface BreakpointOverride {
@@ -351,11 +324,25 @@ export interface BreakpointOverride {
   gridCols?: number;
 }
 
+export interface ElementConstraints {
+  horizontal: 'left' | 'right' | 'center' | 'scale' | 'left_right';
+  vertical: 'top' | 'bottom' | 'center' | 'scale' | 'top_bottom';
+}
+
+export interface ElementExportSettings {
+  format: 'svg' | 'json' | 'html';
+  scale: 1 | 2 | 3;
+}
+
 export interface CanvasElement {
   id: string;
   type: ElementType;
   name: string;
+  parentId?: string | null;
   groupId?: string;
+  sourceComponentId?: string;
+  componentVariant?: string;
+  overriddenProps?: string[];
   zIndex: number;
   locked: boolean;
   visible: boolean;
@@ -364,6 +351,8 @@ export interface CanvasElement {
   layout: ElementLayoutProps;
   appearance: ElementAppearanceProps;
   advanced: ElementAdvancedProps;
+  constraints?: ElementConstraints;
+  exportSettings?: ElementExportSettings;
   responsiveOverrides: {
     mobile?: BreakpointOverride;
     tablet?: BreakpointOverride;
@@ -386,17 +375,25 @@ export interface PageResponsiveSettings {
   desktop: { maxWidth: number; padding: number };
 }
 
+export interface PageFlowEdge {
+  id: string;
+  toPageId: string;
+  label?: string;
+}
+
 export interface SitemapPage {
   id: string;
   name: string;
   slug: string;
   parentId: string | null;
   order: number;
+  isHome?: boolean;
   showInNav: boolean;
   description: string;
   wireframeTemplate: string;
   backgroundColor?: string;
   linksTo: string[];
+  flowEdges?: PageFlowEdge[];
   sitemapPos: { x: number; y: number };
   responsiveSettings: PageResponsiveSettings;
   elements: CanvasElement[];
@@ -407,8 +404,9 @@ export interface ReusableComponent {
   id: string;
   name: string;
   category: string;
+  variant?: string;
   createdAt: string;
-  template: Omit<CanvasElement, 'id' | 'zIndex' | 'groupId'>;
+  template: Omit<CanvasElement, 'id' | 'zIndex' | 'groupId' | 'parentId'>;
 }
 
 export interface ApprovalState {
@@ -500,87 +498,6 @@ export interface CodeProjectAnalysis {
   analyzedAt: string;
 }
 
-export interface CodeBackupSnapshot {
-  id: string;
-  label: string;
-  createdAt: string;
-  files: Record<string, CodeFileEntry>;
-}
-
-export interface CodeProjectConfig {
-  sourceType: 'zip' | 'folder' | 'files' | 'git' | 'sample';
-  sourceOrigin?: string;
-  importedAt: string;
-  files: Record<string, CodeFileEntry>;
-  originalFiles: Record<string, CodeFileEntry>;
-  backups: CodeBackupSnapshot[];
-  analysis: CodeProjectAnalysis;
-  envVars: Record<string, string>;
-}
-
-export type CodeStudioMode = 'design' | 'code' | 'preview';
-export type CodeLeftSection = 'files' | 'structure' | 'routes' | 'analysis' | 'backups';
-export type CodeBottomTab = 'build' | 'console' | 'diagnostics' | 'responsive' | 'terminal';
-
-export interface CodeStudioWorkspaceState {
-  leftOpen: boolean;
-  leftWidth: number;
-  leftSection: CodeLeftSection;
-  rightOpen: boolean;
-  rightWidth: number;
-  bottomOpen: boolean;
-  bottomHeight: number;
-  bottomTab: CodeBottomTab;
-  mode: CodeStudioMode;
-  viewport: BreakpointMode;
-  orientation: ScreenOrientation;
-  zoom: number;
-  fullscreen: boolean;
-  activeFilePath: string | null;
-  openTabs: string[];
-  targetLine: number | null;
-  activeRoute: string;
-}
-
-export interface InspectedCssRule {
-  selector: string;
-  file: string;
-  line: number;
-  declarations: Record<string, string>;
-}
-
-export interface InspectedElementInfo {
-  inspectId: string;
-  tagName: string;
-  componentName: string;
-  idAttr?: string;
-  className: string;
-  textContent: string;
-  sourceFile: string | null;
-  sourceLine: number | null;
-  sourceColumn: number | null;
-  rect: { width: number; height: number; x: number; y: number };
-  computedStyles: {
-    color: string;
-    backgroundColor: string;
-    fontSize: string;
-    fontWeight: string;
-    fontFamily: string;
-    padding: string;
-    margin: string;
-    borderRadius: string;
-    borderWidth: string;
-    borderColor: string;
-    display: string;
-    gap: string;
-  };
-  inlineStyle: Record<string, string>;
-  parentSummary: string | null;
-  childrenSummary: string[];
-  matchedCssRules: InspectedCssRule[];
-  isDynamicText?: boolean;
-}
-
 export interface ProjectState {
   version: number;
   metadata: ProjectMetadata;
@@ -589,8 +506,6 @@ export interface ProjectState {
   activePageId: string;
   reusableComponents: ReusableComponent[];
   approval: ApprovalState;
-  gis?: GISProjectConfig;
-  codeProject?: CodeProjectConfig;
 }
 
 export interface SavedProjectSummary {
@@ -707,7 +622,6 @@ export interface AppSettingsConfig {
   githubOwner: string;
   githubRepo: string;
   autoCheckUpdates: boolean;
-  autoBackupBeforeImport: boolean;
   maxBackupSnapshots: number;
 }
 

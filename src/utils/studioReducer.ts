@@ -2,29 +2,47 @@ import {
   AiOperation,
   BreakpointMode,
   CanvasElement,
-  CodeFileEntry,
-  CodeProjectAnalysis,
+  DesignColorTokenKey,
   DesignSystemConfig,
   ElementType,
-  GISFeature,
-  GISLayer,
-  GISProjectConfig,
   ProjectState,
   ReusableComponent,
   SavedProjectSummary,
   SitemapPage,
 } from '../types/studio';
 import {
+  buildSectionBlockElements,
   buildWireframeTemplateElements,
+  createDefaultDesignTokens,
   createDefaultProject,
   createElementFromType,
   DESIGN_SYSTEM_PRESETS,
   uid,
 } from './defaults';
+import {
+  canNestElement,
+  getChildElements,
+  getSubtreeIds,
+  resolveDesignColorToken,
+} from './layoutRules';
 
-const PROJECTS_INDEX_KEY = 'forma_studio_projects_index_v2';
-const PROJECT_DATA_PREFIX = 'forma_studio_project_v2_';
-const ACTIVE_PROJECT_KEY = 'forma_studio_active_project_v2';
+export const PROJECTS_INDEX_KEY = 'forma_studio_projects_index_v2';
+export const PROJECT_DATA_PREFIX = 'forma_studio_project_v2_';
+export const ACTIVE_PROJECT_KEY = 'forma_studio_active_project_v2';
+
+const COLOR_TOKEN_KEYS: DesignColorTokenKey[] = [
+  'primaryColor',
+  'secondaryColor',
+  'accentColor',
+  'backgroundColor',
+  'surfaceColor',
+  'textColor',
+  'mutedColor',
+  'borderColor',
+  'successColor',
+  'warningColor',
+  'errorColor',
+];
 
 export interface HistoryState {
   past: ProjectState[];
@@ -34,20 +52,209 @@ export interface HistoryState {
   clipboard: CanvasElement[];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function defaultResponsiveSettings(): SitemapPage['responsiveSettings'] {
+  return {
+    mobile: { stackVertical: true, padding: 16 },
+    tablet: { stackVertical: false, padding: 24 },
+    desktop: { maxWidth: 1120, padding: 32 },
+  };
+}
+
+/**
+ * Pure, non-destructive normalization of a raw project record into a clean
+ * visual UI design ProjectState. Never mutates its input and never deletes storage.
+ */
+export function normalizeVisualProject(raw: unknown): ProjectState {
+  const fallback = createDefaultProject();
+  if (!isRecord(raw)) return fallback;
+
+  const cloned = deepClone(raw) as Record<string, unknown>;
+  const rawMeta = isRecord(cloned.metadata) ? cloned.metadata : {};
+  const rawAppType = rawMeta.applicationType;
+  const wasGis = rawAppType === 'gis' || isRecord(cloned.gis);
+  const wasCode = rawAppType === 'code' || isRecord(cloned.codeProject);
+
+  // Strip retired non-UI top-level payloads from the normalized copy only.
+  delete cloned.gis;
+  delete cloned.codeProject;
+
+  const rawDs = isRecord(cloned.designSystem) ? (cloned.designSystem as Partial<DesignSystemConfig>) : {};
+  const themeMode: 'light' | 'dark' = rawDs.themeMode === 'dark' ? 'dark' : 'light';
+  const designSystem = createDefaultDesignTokens(themeMode, {
+    ...rawDs,
+    themeMode,
+    visualStyles: Array.isArray(rawDs.visualStyles) && rawDs.visualStyles.length > 0
+      ? rawDs.visualStyles
+      : themeMode === 'dark'
+      ? ['minimalism', 'dark_ui']
+      : ['minimalism'],
+    savedColors: Array.isArray(rawDs.savedColors) ? rawDs.savedColors : createDefaultDesignTokens(themeMode).savedColors,
+    recentColors: Array.isArray(rawDs.recentColors) ? rawDs.recentColors : [],
+  });
+
+  const metadata: ProjectState['metadata'] = {
+    ...fallback.metadata,
+    ...(rawMeta as Partial<ProjectState['metadata']>),
+    id: typeof rawMeta.id === 'string' && rawMeta.id.trim() ? rawMeta.id : fallback.metadata.id,
+    name: typeof rawMeta.name === 'string' && rawMeta.name.trim() ? rawMeta.name : 'Untitled Project',
+    description: typeof rawMeta.description === 'string' ? rawMeta.description : '',
+    category: typeof rawMeta.category === 'string' && rawMeta.category.trim()
+      ? rawMeta.category
+      : wasGis
+      ? 'GIS & Map Interface UI'
+      : 'UI Design Project',
+    applicationType: 'standard',
+    userRoles: Array.isArray(rawMeta.userRoles) ? (rawMeta.userRoles as string[]) : ['User'],
+    objectives: Array.isArray(rawMeta.objectives) ? (rawMeta.objectives as string[]) : [],
+    requiredFeatures: Array.isArray(rawMeta.requiredFeatures) ? (rawMeta.requiredFeatures as string[]) : [],
+    requiredPages: Array.isArray(rawMeta.requiredPages) ? (rawMeta.requiredPages as string[]) : [],
+    strategy:
+      rawMeta.strategy === 'desktop-first' || rawMeta.strategy === 'mobile-first' || rawMeta.strategy === 'responsive'
+        ? rawMeta.strategy
+        : 'responsive',
+    updatedAt: typeof rawMeta.updatedAt === 'string' ? rawMeta.updatedAt : new Date().toISOString(),
+  };
+
+  const rawPages = Array.isArray(cloned.pages) ? cloned.pages : [];
+  let pages: SitemapPage[] = rawPages
+    .filter((p): p is Record<string, unknown> => isRecord(p) && typeof p.id === 'string')
+    .map((p, idx) => {
+      const name = typeof p.name === 'string' && p.name.trim() ? p.name : `Page ${idx + 1}`;
+      const rawEls = Array.isArray(p.elements) ? (p.elements as CanvasElement[]) : [];
+      const rawPos = isRecord(p.sitemapPos) ? p.sitemapPos : {};
+      const rawResp = isRecord(p.responsiveSettings)
+        ? (p.responsiveSettings as Partial<SitemapPage['responsiveSettings']>)
+        : {};
+      return {
+        id: p.id as string,
+        name,
+        slug: typeof p.slug === 'string' && p.slug.trim() ? p.slug : idx === 0 ? '/' : '/' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        parentId: typeof p.parentId === 'string' ? p.parentId : null,
+        order: typeof p.order === 'number' && Number.isFinite(p.order) ? p.order : idx,
+        isHome: typeof p.isHome === 'boolean' ? p.isHome : undefined,
+        showInNav: typeof p.showInNav === 'boolean' ? p.showInNav : true,
+        description: typeof p.description === 'string' ? p.description : '',
+        wireframeTemplate: typeof p.wireframeTemplate === 'string' ? p.wireframeTemplate : 'blank',
+        backgroundColor: typeof p.backgroundColor === 'string' ? p.backgroundColor : undefined,
+        linksTo: Array.isArray(p.linksTo) ? (p.linksTo as string[]) : [],
+        flowEdges: Array.isArray(p.flowEdges) ? (p.flowEdges as SitemapPage['flowEdges']) : [],
+        sitemapPos: {
+          x: typeof rawPos.x === 'number' ? rawPos.x : 80 + (idx % 3) * 240,
+          y: typeof rawPos.y === 'number' ? rawPos.y : idx === 0 ? 48 : 240 + Math.floor(idx / 3) * 150,
+        },
+        responsiveSettings: {
+          mobile: rawResp.mobile || defaultResponsiveSettings().mobile,
+          tablet: rawResp.tablet || defaultResponsiveSettings().tablet,
+          desktop: rawResp.desktop || defaultResponsiveSettings().desktop,
+        },
+        elements: rawEls,
+        comments: Array.isArray(p.comments) ? (p.comments as SitemapPage['comments']) : [],
+      };
+    });
+
+  if (pages.length === 0) {
+    pages = [
+      {
+        id: uid('page'),
+        name: 'Home',
+        slug: '/',
+        parentId: null,
+        order: 0,
+        isHome: true,
+        showInNav: true,
+        description: 'Primary screen',
+        wireframeTemplate: wasGis ? 'gis_map_ui' : wasCode ? 'saas_landing' : 'blank',
+        linksTo: [],
+        flowEdges: [],
+        sitemapPos: { x: 120, y: 60 },
+        responsiveSettings: defaultResponsiveSettings(),
+        elements: [],
+        comments: [],
+      },
+    ];
+  }
+
+  // Only populate starter UI blocks for legacy GIS/code records that had an empty first screen;
+  // intentional blank UI canvases remain untouched.
+  if ((wasGis || wasCode) && pages[0].elements.length === 0) {
+    const starterTpl = wasGis ? 'gis_map_ui' : 'saas_landing';
+    pages[0] = {
+      ...pages[0],
+      wireframeTemplate: starterTpl,
+      elements: buildWireframeTemplateElements(starterTpl, designSystem),
+    };
+  }
+
+  if (!pages.some((p) => p.isHome)) {
+    pages[0] = { ...pages[0], isHome: true };
+  }
+
+  const pageIds = new Set(pages.map((p) => p.id));
+  pages = pages.map((p) => ({
+    ...p,
+    parentId: p.parentId && pageIds.has(p.parentId) && p.parentId !== p.id ? p.parentId : null,
+    linksTo: p.linksTo.filter((id) => pageIds.has(id) && id !== p.id),
+    flowEdges: (p.flowEdges || []).filter((edge) => pageIds.has(edge.toPageId) && edge.toPageId !== p.id),
+  }));
+
+  const rawActiveId = typeof cloned.activePageId === 'string' ? cloned.activePageId : '';
+  const activePageId = pageIds.has(rawActiveId) ? rawActiveId : pages[0].id;
+
+  const rawApproval = isRecord(cloned.approval) ? cloned.approval : {};
+  const rawChecklist = isRecord(rawApproval.checklist) ? rawApproval.checklist : {};
+
+  return {
+    version: typeof cloned.version === 'number' ? cloned.version : 2,
+    metadata,
+    designSystem,
+    pages,
+    activePageId,
+    reusableComponents: Array.isArray(cloned.reusableComponents)
+      ? (cloned.reusableComponents as ReusableComponent[])
+      : [],
+    approval: {
+      status: rawApproval.status === 'approved' ? 'approved' : 'draft',
+      approvedBy: typeof rawApproval.approvedBy === 'string' ? rawApproval.approvedBy : '',
+      approvedAt: typeof rawApproval.approvedAt === 'string' ? rawApproval.approvedAt : null,
+      notes: typeof rawApproval.notes === 'string' ? rawApproval.notes : '',
+      checklist: {
+        planReviewed: Boolean(rawChecklist.planReviewed),
+        sitemapVerified: Boolean(rawChecklist.sitemapVerified),
+        responsiveChecked: Boolean(rawChecklist.responsiveChecked),
+        prototypeTested: Boolean(rawChecklist.prototypeTested),
+      },
+    },
+  };
+}
+
 export function loadInitialProject(): ProjectState {
   try {
     const activeId = localStorage.getItem(ACTIVE_PROJECT_KEY);
     if (activeId) {
       const raw = localStorage.getItem(PROJECT_DATA_PREFIX + activeId);
       if (raw) {
-        const parsed = JSON.parse(raw) as ProjectState;
-        if (parsed && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
-          return parsed;
+        const parsed = JSON.parse(raw) as unknown;
+        if (
+          isRecord(parsed) &&
+          isRecord(parsed.metadata) &&
+          isRecord(parsed.designSystem) &&
+          Array.isArray(parsed.pages) &&
+          parsed.pages.length > 0
+        ) {
+          return normalizeVisualProject(parsed);
         }
       }
     }
   } catch {
-    // Fallback cleanly
+    // Fallback cleanly without modifying existing storage records
   }
   const def = createDefaultProject();
   saveProjectToStorage(def);
@@ -60,6 +267,7 @@ export function saveProjectToStorage(project: ProjectState): boolean {
       ...project,
       metadata: {
         ...project.metadata,
+        applicationType: 'standard',
         updatedAt: new Date().toISOString(),
       },
     };
@@ -70,7 +278,7 @@ export function saveProjectToStorage(project: ProjectState): boolean {
     const summary: SavedProjectSummary = {
       id: stamped.metadata.id,
       name: stamped.metadata.name || 'Untitled Project',
-      category: stamped.metadata.category || 'Web Application',
+      category: stamped.metadata.category || 'UI Design Project',
       updatedAt: stamped.metadata.updatedAt,
       pageCount: stamped.pages.length,
       approvalStatus: stamped.approval.status,
@@ -88,7 +296,7 @@ export function listSavedProjects(): SavedProjectSummary[] {
     const raw = localStorage.getItem(PROJECTS_INDEX_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? (parsed as SavedProjectSummary[]) : [];
   } catch {
     return [];
   }
@@ -135,6 +343,13 @@ export function syncNavAcrossPages(pages: SitemapPage[]): SitemapPage[] {
   }));
 }
 
+function syncProjectNav(project: ProjectState): ProjectState {
+  return {
+    ...project,
+    pages: syncNavAcrossPages(project.pages),
+  };
+}
+
 export type StudioAction =
   | { type: 'LOAD_PROJECT'; project: ProjectState }
   | { type: 'RESET_PROJECT' }
@@ -146,19 +361,27 @@ export type StudioAction =
   | { type: 'APPLY_PLAN_TO_SITEMAP' }
   | { type: 'SET_DESIGN_SYSTEM'; baseSystem: DesignSystemConfig['baseSystem'] }
   | { type: 'UPDATE_DESIGN_SYSTEM'; patch: Partial<DesignSystemConfig> }
+  | { type: 'RECORD_RECENT_COLOR'; color: string }
+  | { type: 'TOGGLE_SAVED_COLOR'; color: string }
   | { type: 'SET_ACTIVE_PAGE'; pageId: string }
+  | { type: 'SET_HOME_PAGE'; pageId: string }
   | { type: 'ADD_PAGE'; name?: string; template?: string; parentId?: string | null }
   | { type: 'UPDATE_PAGE'; pageId: string; patch: Partial<SitemapPage> }
   | { type: 'REORDER_PAGE_LIST'; fromIndex: number; toIndex: number }
   | { type: 'DUPLICATE_PAGE'; pageId: string }
   | { type: 'DELETE_PAGE'; pageId: string }
   | { type: 'TOGGLE_PAGE_LINK'; fromPageId: string; toPageId: string }
+  | { type: 'UPDATE_PAGE_FLOW_EDGE'; fromPageId: string; toPageId: string; label?: string }
   | { type: 'APPLY_WIREFRAME_TEMPLATE'; pageId: string; templateId: string }
   | { type: 'REORDER_PAGE_ELEMENTS'; pageId: string; fromIndex: number; toIndex: number }
-  | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; overrides?: Partial<CanvasElement> }
+  | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; parentId?: string | null; overrides?: Partial<CanvasElement> }
+  | { type: 'REPARENT_ELEMENT'; elementId: string; newParentId: string | null }
+  | { type: 'INSERT_SECTION_BLOCK'; sectionId: string; y?: number }
+  | { type: 'COPY_ELEMENTS_TO_PAGE'; targetPageId: string }
   | { type: 'UPDATE_ELEMENTS'; ids: string[]; updater: (el: CanvasElement) => CanvasElement; skipHistory?: boolean }
   | { type: 'UPDATE_ELEMENT_FRAME'; id: string; frame: Partial<CanvasElement['frame']>; skipHistory?: boolean }
   | { type: 'COMMIT_ELEMENT_FRAME_EDIT'; beforeFrames: Array<{ id: string; frame: CanvasElement['frame'] }> }
+  | { type: 'COMMIT_PROJECT_SNAPSHOT'; previousProject: ProjectState }
   | { type: 'UPDATE_RESPONSIVE_OVERRIDE'; id: string; breakpoint: Exclude<BreakpointMode, 'desktop'>; patch: Partial<CanvasElement['frame'] & CanvasElement['layout'] & CanvasElement['appearance']> }
   | { type: 'DELETE_SELECTED' }
   | { type: 'DUPLICATE_SELECTED' }
@@ -174,27 +397,21 @@ export type StudioAction =
   | { type: 'UPDATE_COMMENT'; commentId: string; patch: { text?: string; resolved?: boolean } }
   | { type: 'DELETE_COMMENT'; commentId: string }
   | { type: 'SAVE_REUSABLE_COMPONENT'; elementId: string; name: string; category: string }
+  | {
+      type: 'UPDATE_REUSABLE_COMPONENT';
+      componentId: string;
+      patch: {
+        name?: string;
+        category?: string;
+        variant?: string;
+        templatePatch?: Partial<Omit<CanvasElement, 'id' | 'zIndex' | 'groupId' | 'parentId'>>;
+      };
+    }
+  | { type: 'DETACH_REUSABLE_INSTANCE'; elementId: string }
   | { type: 'INSERT_REUSABLE_COMPONENT'; componentId: string }
   | { type: 'DELETE_REUSABLE_COMPONENT'; componentId: string }
   | { type: 'UPDATE_APPROVAL'; patch: Partial<ProjectState['approval']> }
-  | { type: 'APPLY_AI_OPERATIONS'; operations: AiOperation[] }
-  | { type: 'UPDATE_GIS_CONFIG'; patch: Partial<GISProjectConfig> }
-  | { type: 'SET_GIS_VIEWPORT'; center: [number, number]; zoom: number }
-  | { type: 'ADD_GIS_LAYER'; layer: GISLayer }
-  | { type: 'UPDATE_GIS_LAYER'; layerId: string; patch: Partial<GISLayer> }
-  | { type: 'DELETE_GIS_LAYER'; layerId: string }
-  | { type: 'REORDER_GIS_LAYER'; layerId: string; direction: 'up' | 'down' }
-  | { type: 'ADD_GIS_FEATURE'; layerId: string; feature: GISFeature }
-  | { type: 'UPDATE_GIS_FEATURE'; layerId: string; featureId: string; patch: Partial<GISFeature> }
-  | { type: 'DELETE_GIS_FEATURE'; layerId: string; featureId: string }
-  | { type: 'UPDATE_CODE_FILE'; path: string; content: string; analysis?: CodeProjectAnalysis }
-  | { type: 'CREATE_CODE_FILE'; file: CodeFileEntry; analysis?: CodeProjectAnalysis }
-  | { type: 'DELETE_CODE_FILE'; path: string; analysis?: CodeProjectAnalysis }
-  | { type: 'RENAME_CODE_FILE'; oldPath: string; newPath: string; analysis?: CodeProjectAnalysis }
-  | { type: 'SET_CODE_ANALYSIS'; analysis: CodeProjectAnalysis }
-  | { type: 'UPDATE_CODE_ENV'; envVars: Record<string, string> }
-  | { type: 'CREATE_CODE_BACKUP'; label: string }
-  | { type: 'RESTORE_CODE_SNAPSHOT'; backupId: 'original' | string; analysis?: CodeProjectAnalysis };
+  | { type: 'APPLY_AI_OPERATIONS'; operations: AiOperation[] };
 
 function pushHistory(state: HistoryState, nextPresent: ProjectState, selectedIds = state.selectedIds): HistoryState {
   const past = [...state.past.slice(-29), state.present];
@@ -235,6 +452,83 @@ function mutateActivePageElements(
       p.id === project.activePageId ? { ...p, elements: fn(p.elements, p) } : p
     ),
   };
+}
+
+function applyDesignSystemTokensToElement(
+  el: CanvasElement,
+  nextDs: DesignSystemConfig,
+  opts: { themeOrStyleChanged: boolean; primaryChanged: boolean; radiusChanged: boolean; shadowChanged: boolean }
+): CanvasElement {
+  const isDark = nextDs.themeMode === 'dark' || nextDs.visualStyles.includes('dark_ui');
+  const resolvedBgToken = resolveDesignColorToken(nextDs, el.appearance.backgroundToken);
+  const resolvedTextToken = resolveDesignColorToken(nextDs, el.appearance.textColorToken);
+  const resolvedBorderToken = resolveDesignColorToken(nextDs, el.appearance.borderColorToken);
+
+  const background = resolvedBgToken
+    ? resolvedBgToken
+    : (el.type === 'button' || el.type === 'modal_trigger') && (opts.primaryChanged || opts.themeOrStyleChanged)
+    ? nextDs.primaryColor
+    : opts.themeOrStyleChanged
+    ? el.type === 'hero'
+      ? isDark
+        ? '#17233D'
+        : '#F8FAFC'
+      : isDark
+      ? '#131C31'
+      : '#FFFFFF'
+    : el.appearance.background;
+
+  const textColor = resolvedTextToken
+    ? resolvedTextToken
+    : (el.type === 'button' || el.type === 'modal_trigger') && (opts.primaryChanged || opts.themeOrStyleChanged)
+    ? '#FFFFFF'
+    : opts.themeOrStyleChanged
+    ? isDark
+      ? '#F1F5F9'
+      : '#0F172A'
+    : el.appearance.textColor;
+
+  const borderColor = resolvedBorderToken
+    ? resolvedBorderToken
+    : opts.themeOrStyleChanged
+    ? isDark
+      ? '#24314D'
+      : '#E2E8F0'
+    : el.appearance.borderColor;
+
+  return {
+    ...el,
+    appearance: {
+      ...el.appearance,
+      borderRadius: opts.radiusChanged
+        ? el.type === 'button'
+          ? Math.max(nextDs.radius, 8)
+          : nextDs.radius
+        : el.appearance.borderRadius,
+      shadow: opts.shadowChanged ? nextDs.shadow : el.appearance.shadow,
+      background,
+      textColor,
+      borderColor,
+    },
+  };
+}
+
+function mergeInstanceSection<T extends object>(
+  current: T,
+  patch: Partial<T> | undefined,
+  sectionName: string,
+  overridden: ReadonlySet<string>
+): T {
+  if (!patch) return current;
+  const next = { ...current };
+  for (const key of Object.keys(patch) as (keyof T)[]) {
+    const val = patch[key];
+    if (val === undefined) continue;
+    const keyStr = String(key);
+    if (overridden.has(`${sectionName}.${keyStr}`) || overridden.has(keyStr)) continue;
+    next[key] = deepClone(val) as T[keyof T];
+  }
+  return next;
 }
 
 export function studioReducer(state: HistoryState, action: StudioAction): HistoryState {
@@ -303,7 +597,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'UPDATE_METADATA': {
       const next: ProjectState = {
         ...present,
-        metadata: { ...present.metadata, ...action.patch },
+        metadata: { ...present.metadata, ...action.patch, applicationType: 'standard' },
       };
       return pushHistory(state, next);
     }
@@ -318,7 +612,11 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         if (match) {
           return { ...match, order: idx };
         }
-        const tpl = name.toLowerCase().includes('dash') || name.toLowerCase().includes('analytics') ? 'dashboard' : 'saas_landing';
+        const tpl = name.toLowerCase().includes('dash') || name.toLowerCase().includes('analytics')
+          ? 'dashboard'
+          : name.toLowerCase().includes('map') || name.toLowerCase().includes('gis')
+          ? 'gis_map_ui'
+          : 'saas_landing';
         const slug = idx === 0 ? '/' : '/' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
         return {
           id: uid('page'),
@@ -326,17 +624,16 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           slug,
           parentId: idx === 0 ? null : present.pages[0]?.id || null,
           order: idx,
+          isHome: idx === 0,
           showInNav: true,
-          description: `${name} page generated from Project Plan.`,
+          description: `${name} page`,
           wireframeTemplate: tpl,
           linksTo: [],
+          flowEdges: [],
           sitemapPos: { x: 80 + (idx % 3) * 250, y: idx === 0 ? 48 : 230 + Math.floor(idx / 3) * 160 },
-          responsiveSettings: {
-            mobile: { stackVertical: true, padding: 16 },
-            tablet: { stackVertical: false, padding: 24 },
-            desktop: { maxWidth: 1120, padding: 32 },
-          },
+          responsiveSettings: defaultResponsiveSettings(),
           elements: buildWireframeTemplateElements(tpl, present.designSystem),
+          comments: [],
         };
       });
 
@@ -355,29 +652,16 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         baseSystem: action.baseSystem,
         ...(preset?.defaults || {}),
       };
-      const isDark = nextDs.themeMode === 'dark' || nextDs.visualStyles.includes('dark_ui');
       const nextPages = present.pages.map((p) => ({
         ...p,
-        elements: p.elements.map((el) => ({
-          ...el,
-          appearance: {
-            ...el.appearance,
-            borderRadius: el.type === 'button' ? Math.max(nextDs.radius, 8) : nextDs.radius,
-            shadow: nextDs.shadow,
-            background:
-              el.type === 'button' || el.type === 'modal_trigger'
-                ? nextDs.primaryColor
-                : el.type === 'hero'
-                ? isDark
-                  ? '#17233D'
-                  : '#F8FAFC'
-                : isDark
-                ? '#131C31'
-                : '#FFFFFF',
-            textColor: el.type === 'button' || el.type === 'modal_trigger' ? '#FFFFFF' : isDark ? '#F1F5F9' : '#0F172A',
-            borderColor: isDark ? '#24314D' : '#E2E8F0',
-          },
-        })),
+        elements: p.elements.map((el) =>
+          applyDesignSystemTokensToElement(el, nextDs, {
+            themeOrStyleChanged: true,
+            primaryChanged: true,
+            radiusChanged: true,
+            shadowChanged: true,
+          })
+        ),
       }));
       return pushHistory(state, { ...present, designSystem: nextDs, pages: nextPages });
     }
@@ -385,54 +669,73 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'UPDATE_DESIGN_SYSTEM': {
       const nextDs: DesignSystemConfig = { ...present.designSystem, ...action.patch };
       const themeOrStyleChanged =
-        action.patch.themeMode !== undefined ||
-        action.patch.visualStyles !== undefined ||
-        action.patch.primaryColor !== undefined ||
-        action.patch.radius !== undefined ||
-        action.patch.shadow !== undefined;
+        action.patch.themeMode !== undefined || action.patch.visualStyles !== undefined;
+      const anyColorChanged = COLOR_TOKEN_KEYS.some((k) => action.patch[k] !== undefined);
+      const radiusChanged = action.patch.radius !== undefined;
+      const shadowChanged = action.patch.shadow !== undefined;
+
+      // Keep semantic light/dark default surfaces in sync when toggling themeMode without explicit surface overrides.
+      if (themeOrStyleChanged && action.patch.backgroundColor === undefined && action.patch.surfaceColor === undefined) {
+        const isDark = nextDs.themeMode === 'dark' || nextDs.visualStyles.includes('dark_ui');
+        nextDs.backgroundColor = isDark ? '#0B1120' : '#F8FAFC';
+        nextDs.surfaceColor = isDark ? '#131C31' : '#FFFFFF';
+        nextDs.textColor = isDark ? '#F1F5F9' : '#0F172A';
+        nextDs.mutedColor = isDark ? '#94A3B8' : '#64748B';
+        nextDs.borderColor = isDark ? '#24314D' : '#E2E8F0';
+      }
 
       let nextPages = present.pages;
-      if (themeOrStyleChanged) {
-        const isDark = nextDs.themeMode === 'dark' || nextDs.visualStyles.includes('dark_ui');
+      if (themeOrStyleChanged || anyColorChanged || radiusChanged || shadowChanged) {
         nextPages = present.pages.map((p) => ({
           ...p,
-          elements: p.elements.map((el) => ({
-            ...el,
-            appearance: {
-              ...el.appearance,
-              borderRadius: action.patch.radius !== undefined ? (el.type === 'button' ? Math.max(nextDs.radius, 8) : nextDs.radius) : el.appearance.borderRadius,
-              shadow: action.patch.shadow !== undefined ? nextDs.shadow : el.appearance.shadow,
-              background:
-                el.type === 'button' || el.type === 'modal_trigger'
-                  ? nextDs.primaryColor
-                  : action.patch.themeMode !== undefined || action.patch.visualStyles !== undefined
-                  ? el.type === 'hero'
-                    ? isDark
-                      ? '#17233D'
-                      : '#F8FAFC'
-                    : isDark
-                    ? '#131C31'
-                    : '#FFFFFF'
-                  : el.appearance.background,
-              textColor:
-                el.type === 'button' || el.type === 'modal_trigger'
-                  ? '#FFFFFF'
-                  : action.patch.themeMode !== undefined || action.patch.visualStyles !== undefined
-                  ? isDark
-                    ? '#F1F5F9'
-                    : '#0F172A'
-                  : el.appearance.textColor,
-              borderColor:
-                action.patch.themeMode !== undefined || action.patch.visualStyles !== undefined
-                  ? isDark
-                    ? '#24314D'
-                    : '#E2E8F0'
-                  : el.appearance.borderColor,
-            },
-          })),
+          elements: p.elements.map((el) =>
+            applyDesignSystemTokensToElement(el, nextDs, {
+              themeOrStyleChanged,
+              primaryChanged: action.patch.primaryColor !== undefined,
+              radiusChanged,
+              shadowChanged,
+            })
+          ),
         }));
       }
       return pushHistory(state, { ...present, designSystem: nextDs, pages: nextPages });
+    }
+
+    case 'RECORD_RECENT_COLOR': {
+      const normalized = action.color.trim().toUpperCase();
+      if (!/^#[0-9A-F]{6}$/.test(normalized)) return state;
+      const prev = present.designSystem.recentColors || [];
+      const nextRecent = [normalized, ...prev.filter((c) => c.toUpperCase() !== normalized)].slice(0, 12);
+      return {
+        ...state,
+        present: {
+          ...present,
+          designSystem: {
+            ...present.designSystem,
+            recentColors: nextRecent,
+          },
+        },
+      };
+    }
+
+    case 'TOGGLE_SAVED_COLOR': {
+      const normalized = action.color.trim().toUpperCase();
+      if (!/^#[0-9A-F]{6}$/.test(normalized)) return state;
+      const prev = present.designSystem.savedColors || [];
+      const exists = prev.some((c) => c.toUpperCase() === normalized);
+      const nextSaved = exists
+        ? prev.filter((c) => c.toUpperCase() !== normalized)
+        : [normalized, ...prev];
+      return {
+        ...state,
+        present: {
+          ...present,
+          designSystem: {
+            ...present.designSystem,
+            savedColors: nextSaved,
+          },
+        },
+      };
     }
 
     case 'SET_ACTIVE_PAGE': {
@@ -455,6 +758,15 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       };
     }
 
+    case 'SET_HOME_PAGE': {
+      if (!present.pages.some((page) => page.id === action.pageId)) return state;
+      const nextPages = present.pages.map((p) => ({
+        ...p,
+        isHome: p.id === action.pageId,
+      }));
+      return pushHistory(state, { ...present, pages: nextPages });
+    }
+
     case 'ADD_PAGE': {
       const idx = present.pages.length;
       const name = action.name?.trim() || `Page ${idx + 1}`;
@@ -463,23 +775,28 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const parentId = requestedParent && present.pages.some((page) => page.id === requestedParent)
         ? requestedParent
         : null;
+      const baseSlug = '/' + (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `page-${idx + 1}`);
+      let slug = baseSlug;
+      let suffix = 2;
+      while (present.pages.some((p) => p.slug.toLowerCase() === slug.toLowerCase())) {
+        slug = `${baseSlug}-${suffix++}`;
+      }
       const newPage: SitemapPage = {
         id: uid('page'),
         name,
-        slug: '/' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        slug,
         parentId,
         order: idx,
+        isHome: false,
         showInNav: true,
         description: `${name} page`,
         wireframeTemplate: tpl,
         linksTo: [],
+        flowEdges: [],
         sitemapPos: { x: 80 + (idx % 3) * 240, y: 240 + Math.floor(idx / 3) * 150 },
-        responsiveSettings: {
-          mobile: { stackVertical: true, padding: 16 },
-          tablet: { stackVertical: false, padding: 24 },
-          desktop: { maxWidth: 1120, padding: 32 },
-        },
+        responsiveSettings: defaultResponsiveSettings(),
         elements: buildWireframeTemplateElements(tpl, present.designSystem),
+        comments: [],
       };
       const synced = syncNavAcrossPages([...present.pages, newPage]);
       return pushHistory(state, { ...present, pages: synced, activePageId: newPage.id }, []);
@@ -513,14 +830,32 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'DUPLICATE_PAGE': {
       const source = present.pages.find((p) => p.id === action.pageId);
       if (!source) return state;
+      const idMap = new Map<string, string>();
+      for (const el of source.elements) {
+        idMap.set(el.id, uid('el'));
+      }
+      const baseSlug = `${source.slug === '/' ? '/home' : source.slug}-copy`;
+      let slug = baseSlug;
+      let suffix = 2;
+      while (present.pages.some((p) => p.slug.toLowerCase() === slug.toLowerCase())) {
+        slug = `${baseSlug}-${suffix++}`;
+      }
       const dup: SitemapPage = {
-        ...JSON.parse(JSON.stringify(source)),
+        ...deepClone(source),
         id: uid('page'),
         name: `${source.name} Copy`,
-        slug: `${source.slug}-copy`,
+        slug,
+        isHome: false,
         order: present.pages.length,
         sitemapPos: { x: source.sitemapPos.x + 40, y: source.sitemapPos.y + 40 },
-        elements: source.elements.map((el) => ({ ...JSON.parse(JSON.stringify(el)), id: uid('el') })),
+        elements: source.elements.map((el) => {
+          const cloned = deepClone(el);
+          return {
+            ...cloned,
+            id: idMap.get(el.id)!,
+            parentId: el.parentId && idMap.has(el.parentId) ? idMap.get(el.parentId)! : null,
+          };
+        }),
       };
       const synced = syncNavAcrossPages([...present.pages, dup]);
       return pushHistory(state, { ...present, pages: synced, activePageId: dup.id }, []);
@@ -528,13 +863,22 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
 
     case 'DELETE_PAGE': {
       if (present.pages.length <= 1 || !present.pages.some((page) => page.id === action.pageId)) return state;
-      const remaining = present.pages
+      let remaining = present.pages
         .filter((p) => p.id !== action.pageId)
         .map((p) => ({
           ...p,
           parentId: p.parentId === action.pageId ? null : p.parentId,
           linksTo: p.linksTo.filter((id) => id !== action.pageId),
+          flowEdges: (p.flowEdges || []).filter((edge) => edge.toPageId !== action.pageId),
+          elements: p.elements.map((el) =>
+            el.advanced.targetPageId === action.pageId
+              ? { ...el, advanced: { ...el.advanced, targetPageId: undefined } }
+              : el
+          ),
         }));
+      if (remaining.length > 0 && !remaining.some((p) => p.isHome)) {
+        remaining = [{ ...remaining[0], isHome: true }, ...remaining.slice(1)];
+      }
       const synced = syncNavAcrossPages(remaining);
       const nextActive = present.activePageId === action.pageId ? synced[0].id : present.activePageId;
       return pushHistory(state, { ...present, pages: synced, activePageId: nextActive }, []);
@@ -545,14 +889,42 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         action.fromPageId === action.toPageId ||
         !present.pages.some((page) => page.id === action.fromPageId) ||
         !present.pages.some((page) => page.id === action.toPageId)
-      ) return state;
+      ) {
+        return state;
+      }
       const nextPages = present.pages.map((p) => {
         if (p.id !== action.fromPageId) return p;
         const exists = p.linksTo.includes(action.toPageId);
         return {
           ...p,
           linksTo: exists ? p.linksTo.filter((id) => id !== action.toPageId) : [...p.linksTo, action.toPageId],
+          flowEdges: exists
+            ? (p.flowEdges || []).filter((e) => e.toPageId !== action.toPageId)
+            : p.flowEdges || [],
         };
+      });
+      return pushHistory(state, { ...present, pages: nextPages });
+    }
+
+    case 'UPDATE_PAGE_FLOW_EDGE': {
+      if (
+        action.fromPageId === action.toPageId ||
+        !present.pages.some((page) => page.id === action.fromPageId) ||
+        !present.pages.some((page) => page.id === action.toPageId)
+      ) {
+        return state;
+      }
+      const label = action.label?.trim() || undefined;
+      const nextPages = present.pages.map((p) => {
+        if (p.id !== action.fromPageId) return p;
+        const linksTo = p.linksTo.includes(action.toPageId) ? p.linksTo : [...p.linksTo, action.toPageId];
+        const prevEdges = p.flowEdges || [];
+        const existingIdx = prevEdges.findIndex((e) => e.toPageId === action.toPageId);
+        const nextEdges =
+          existingIdx >= 0
+            ? prevEdges.map((e, i) => (i === existingIdx ? { ...e, label } : e))
+            : [...prevEdges, { id: uid('edge'), toPageId: action.toPageId, label }];
+        return { ...p, linksTo, flowEdges: nextEdges };
       });
       return pushHistory(state, { ...present, pages: nextPages });
     }
@@ -595,18 +967,35 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'ADD_ELEMENT': {
       const page = getActivePage(present);
       const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
-      const bottomY = page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 16), 24);
       const defaultEl = createElementFromType(action.elementType, {}, present.designSystem);
       const orientation = present.metadata.orientation || 'landscape';
-      const maxArtboardW = orientation === 'portrait' ? 440 : defaultEl.frame.width;
+
+      let resolvedParentId: string | null = null;
+      let defaultX = orientation === 'portrait' ? 20 : 24;
+      let defaultY = page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 16), 24);
+      let defaultW = Math.min(defaultEl.frame.width, orientation === 'portrait' ? 440 : defaultEl.frame.width);
+
+      if (action.parentId) {
+        const parent = page.elements.find((e) => e.id === action.parentId);
+        if (!parent) return state;
+        const check = canNestElement(parent.type, action.elementType, parent.id, null, page.elements);
+        if (!check.allowed) return state;
+        resolvedParentId = parent.id;
+        const siblings = getChildElements(page.elements, parent.id);
+        defaultX = 16;
+        defaultY = siblings.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 12), 16);
+        defaultW = Math.min(defaultEl.frame.width, Math.max(48, parent.frame.width - 32));
+      }
+
       const newEl = createElementFromType(
         action.elementType,
         {
           ...action.overrides,
+          parentId: resolvedParentId,
           frame: {
-            x: action.x ?? action.overrides?.frame?.x ?? (orientation === 'portrait' ? 20 : 24),
-            y: action.y ?? action.overrides?.frame?.y ?? bottomY,
-            width: action.overrides?.frame?.width ?? Math.min(defaultEl.frame.width, maxArtboardW),
+            x: action.x ?? action.overrides?.frame?.x ?? defaultX,
+            y: action.y ?? action.overrides?.frame?.y ?? defaultY,
+            width: action.overrides?.frame?.width ?? defaultW,
             height: action.overrides?.frame?.height ?? defaultEl.frame.height,
           },
         },
@@ -615,6 +1004,98 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       );
       const nextProject = mutateActivePageElements(present, (els) => [...els, newEl]);
       return pushHistory(state, syncProjectNav(nextProject), [newEl.id]);
+    }
+
+    case 'REPARENT_ELEMENT': {
+      const page = getActivePage(present);
+      const target = page.elements.find((e) => e.id === action.elementId);
+      if (!target || target.locked) return state;
+      const currentParent = target.parentId || null;
+      const nextParent = action.newParentId || null;
+      if (currentParent === nextParent) return state;
+
+      if (nextParent !== null) {
+        const parent = page.elements.find((e) => e.id === nextParent);
+        if (!parent) return state;
+        const check = canNestElement(parent.type, target.type, parent.id, target.id, page.elements);
+        if (!check.allowed) return state;
+      }
+
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) => (el.id === target.id ? { ...el, parentId: nextParent } : el))
+      );
+      return pushHistory(state, nextProject);
+    }
+
+    case 'INSERT_SECTION_BLOCK': {
+      const page = getActivePage(present);
+      const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
+      const baseY =
+        action.y ?? page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 24), 24);
+      const created = buildSectionBlockElements(action.sectionId, present.designSystem, maxZ + 1, baseY);
+      if (created.length === 0) return state;
+
+      const isPortrait = present.metadata.orientation === 'portrait';
+      const fitted = isPortrait
+        ? created.map((el) =>
+            !el.parentId
+              ? {
+                  ...el,
+                  frame: {
+                    ...el.frame,
+                    x: 20,
+                    width: Math.min(el.frame.width, 440),
+                  },
+                }
+              : el
+          )
+        : created;
+
+      const rootIds = fitted.filter((el) => !el.parentId).map((el) => el.id);
+      const nextProject = mutateActivePageElements(present, (els) => [...els, ...fitted]);
+      return pushHistory(state, syncProjectNav(nextProject), rootIds.length > 0 ? rootIds : [fitted[0].id]);
+    }
+
+    case 'COPY_ELEMENTS_TO_PAGE': {
+      if (state.selectedIds.length === 0) return state;
+      const sourcePage = getActivePage(present);
+      const targetPage = present.pages.find((p) => p.id === action.targetPageId);
+      if (!targetPage) return state;
+
+      const subtreeIds = getSubtreeIds(sourcePage.elements, state.selectedIds);
+      const sourceItems = sourcePage.elements
+        .filter((el) => subtreeIds.has(el.id))
+        .sort((a, b) => a.zIndex - b.zIndex);
+      if (sourceItems.length === 0) return state;
+
+      const idMap = new Map<string, string>();
+      for (const el of sourceItems) {
+        idMap.set(el.id, uid('el'));
+      }
+
+      let maxZ = targetPage.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
+      const samePageOffset = targetPage.id === sourcePage.id ? 24 : 0;
+
+      const clones: CanvasElement[] = sourceItems.map((el) => {
+        maxZ += 1;
+        const cloned = deepClone(el);
+        const isRootInClone = !el.parentId || !idMap.has(el.parentId);
+        return {
+          ...cloned,
+          id: idMap.get(el.id)!,
+          parentId: isRootInClone ? null : idMap.get(el.parentId!)!,
+          groupId: undefined,
+          zIndex: maxZ,
+          frame: isRootInClone
+            ? { ...cloned.frame, x: cloned.frame.x + samePageOffset, y: cloned.frame.y + samePageOffset }
+            : cloned.frame,
+        };
+      });
+
+      const nextPages = present.pages.map((p) =>
+        p.id === targetPage.id ? { ...p, elements: [...p.elements, ...clones] } : p
+      );
+      return pushHistory(state, syncProjectNav({ ...present, pages: nextPages }));
     }
 
     case 'UPDATE_ELEMENTS': {
@@ -655,6 +1136,11 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory({ ...state, present: previousPresent }, present);
     }
 
+    case 'COMMIT_PROJECT_SNAPSHOT': {
+      if (action.previousProject === present) return state;
+      return pushHistory({ ...state, present: action.previousProject }, present);
+    }
+
     case 'UPDATE_RESPONSIVE_OVERRIDE': {
       const nextProject = mutateActivePageElements(present, (els) =>
         els.map((el) =>
@@ -677,8 +1163,20 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
 
     case 'DELETE_SELECTED': {
       if (state.selectedIds.length === 0) return state;
+      const page = getActivePage(present);
+      const unlockedRoots = page.elements
+        .filter((el) => state.selectedIds.includes(el.id) && !el.locked)
+        .map((el) => el.id);
+      if (unlockedRoots.length === 0) return state;
+
+      const subtreeIds = getSubtreeIds(page.elements, unlockedRoots);
+      const deletedIds = new Set(
+        page.elements.filter((el) => subtreeIds.has(el.id) && !el.locked).map((el) => el.id)
+      );
       const nextProject = mutateActivePageElements(present, (els) =>
-        els.filter((el) => !state.selectedIds.includes(el.id) || el.locked)
+        els
+          .filter((el) => !deletedIds.has(el.id))
+          .map((el) => (el.parentId && deletedIds.has(el.parentId) ? { ...el, parentId: null } : el))
       );
       return pushHistory(state, nextProject, []);
     }
@@ -686,53 +1184,77 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'DUPLICATE_SELECTED': {
       if (state.selectedIds.length === 0) return state;
       const page = getActivePage(present);
+      const subtreeIds = getSubtreeIds(page.elements, state.selectedIds);
+      const items = page.elements
+        .filter((el) => subtreeIds.has(el.id))
+        .sort((a, b) => a.zIndex - b.zIndex);
+      if (items.length === 0) return state;
+
+      const idMap = new Map<string, string>();
+      for (const el of items) idMap.set(el.id, uid('el'));
+
       let maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
-      const createdIds: string[] = [];
-      const clones: CanvasElement[] = page.elements
-        .filter((el) => state.selectedIds.includes(el.id))
-        .map((el) => {
-          maxZ += 1;
-          const id = uid('el');
-          createdIds.push(id);
-          return {
-            ...JSON.parse(JSON.stringify(el)),
-            id,
-            name: `${el.name} Copy`,
-            zIndex: maxZ,
-            frame: { ...el.frame, x: el.frame.x + 24, y: el.frame.y + 24 },
-          };
-        });
+      const createdRootIds: string[] = [];
+      const clones: CanvasElement[] = items.map((el) => {
+        maxZ += 1;
+        const newId = idMap.get(el.id)!;
+        const isRootInClone = !el.parentId || !idMap.has(el.parentId);
+        if (isRootInClone) createdRootIds.push(newId);
+        const cloned = deepClone(el);
+        return {
+          ...cloned,
+          id: newId,
+          parentId: isRootInClone ? (el.parentId || null) : idMap.get(el.parentId!)!,
+          name: isRootInClone ? `${el.name} Copy` : el.name,
+          groupId: undefined,
+          zIndex: maxZ,
+          frame: isRootInClone
+            ? { ...cloned.frame, x: cloned.frame.x + 24, y: cloned.frame.y + 24 }
+            : cloned.frame,
+        };
+      });
       const nextProject = mutateActivePageElements(present, (els) => [...els, ...clones]);
-      return pushHistory(state, nextProject, createdIds);
+      return pushHistory(state, nextProject, createdRootIds);
     }
 
     case 'COPY_SELECTED': {
       if (state.selectedIds.length === 0) return state;
       const page = getActivePage(present);
+      const subtreeIds = getSubtreeIds(page.elements, state.selectedIds);
       const copied = page.elements
-        .filter((el) => state.selectedIds.includes(el.id))
-        .map((el) => JSON.parse(JSON.stringify(el)));
+        .filter((el) => subtreeIds.has(el.id))
+        .sort((a, b) => a.zIndex - b.zIndex)
+        .map((el) => deepClone(el));
       return { ...state, clipboard: copied };
     }
 
     case 'PASTE_CLIPBOARD': {
       if (state.clipboard.length === 0) return state;
       const page = getActivePage(present);
+      const idMap = new Map<string, string>();
+      for (const el of state.clipboard) idMap.set(el.id, uid('el'));
+
       let maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
-      const pastedIds: string[] = [];
+      const pastedRootIds: string[] = [];
       const pasted: CanvasElement[] = state.clipboard.map((el) => {
         maxZ += 1;
-        const id = uid('el');
-        pastedIds.push(id);
+        const newId = idMap.get(el.id)!;
+        const isRootInClone = !el.parentId || !idMap.has(el.parentId);
+        if (isRootInClone) pastedRootIds.push(newId);
+        const cloned = deepClone(el);
         return {
-          ...JSON.parse(JSON.stringify(el)),
-          id,
+          ...cloned,
+          id: newId,
+          parentId: isRootInClone ? null : idMap.get(el.parentId!)!,
+          groupId: undefined,
           zIndex: maxZ,
-          frame: { ...el.frame, x: el.frame.x + 28, y: el.frame.y + 28 },
+          frame: isRootInClone
+            ? { ...cloned.frame, x: cloned.frame.x + 28, y: cloned.frame.y + 28 }
+            : cloned.frame,
         };
       });
       const nextProject = mutateActivePageElements(present, (els) => [...els, ...pasted]);
-      return pushHistory(state, nextProject, pastedIds);
+      return pushHistory(state, nextProject, pastedRootIds);
     }
 
     case 'ALIGN_SELECTED': {
@@ -918,7 +1440,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const page = getActivePage(present);
       const source = page.elements.find((el) => el.id === action.elementId);
       if (!source) return state;
-      const { id: _id, zIndex: _z, groupId: _g, ...tpl } = JSON.parse(JSON.stringify(source)) as CanvasElement;
+      const { id: _id, zIndex: _z, groupId: _g, parentId: _p, ...tpl } = deepClone(source);
       const newComp: ReusableComponent = {
         id: uid('rc'),
         name: action.name.trim() || source.name,
@@ -926,10 +1448,80 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         createdAt: new Date().toISOString(),
         template: tpl,
       };
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) =>
+          el.id === source.id ? { ...el, sourceComponentId: newComp.id, overriddenProps: [] } : el
+        )
+      );
       return pushHistory(state, {
-        ...present,
+        ...nextProject,
         reusableComponents: [newComp, ...present.reusableComponents],
       });
+    }
+
+    case 'UPDATE_REUSABLE_COMPONENT': {
+      const existing = present.reusableComponents.find((c) => c.id === action.componentId);
+      if (!existing) return state;
+      const tp = action.patch.templatePatch;
+      const nextTemplate: ReusableComponent['template'] = tp
+        ? {
+            ...existing.template,
+            ...deepClone(tp),
+            content: tp.content ? { ...existing.template.content, ...deepClone(tp.content) } : existing.template.content,
+            appearance: tp.appearance
+              ? { ...existing.template.appearance, ...deepClone(tp.appearance) }
+              : existing.template.appearance,
+            layout: tp.layout ? { ...existing.template.layout, ...deepClone(tp.layout) } : existing.template.layout,
+            advanced: tp.advanced
+              ? { ...existing.template.advanced, ...deepClone(tp.advanced) }
+              : existing.template.advanced,
+            frame: tp.frame ? { ...existing.template.frame, ...deepClone(tp.frame) } : existing.template.frame,
+          }
+        : existing.template;
+
+      const updatedComp: ReusableComponent = {
+        ...existing,
+        name: action.patch.name !== undefined ? action.patch.name : existing.name,
+        category: action.patch.category !== undefined ? action.patch.category : existing.category,
+        variant: action.patch.variant !== undefined ? action.patch.variant : existing.variant,
+        template: nextTemplate,
+      };
+
+      const nextPages = tp
+        ? present.pages.map((p) => ({
+            ...p,
+            elements: p.elements.map((el) => {
+              if (el.sourceComponentId !== action.componentId) return el;
+              const overridden = new Set(el.overriddenProps || []);
+              return {
+                ...el,
+                content: mergeInstanceSection(el.content, tp.content, 'content', overridden),
+                appearance: mergeInstanceSection(el.appearance, tp.appearance, 'appearance', overridden),
+                layout: mergeInstanceSection(el.layout, tp.layout, 'layout', overridden),
+                advanced: mergeInstanceSection(el.advanced, tp.advanced, 'advanced', overridden),
+              };
+            }),
+          }))
+        : present.pages;
+
+      return pushHistory(state, {
+        ...present,
+        pages: nextPages,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId ? updatedComp : c
+        ),
+      });
+    }
+
+    case 'DETACH_REUSABLE_INSTANCE': {
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) =>
+          el.id === action.elementId
+            ? { ...el, sourceComponentId: undefined, overriddenProps: undefined }
+            : el
+        )
+      );
+      return pushHistory(state, nextProject);
     }
 
     case 'INSERT_REUSABLE_COMPONENT': {
@@ -939,10 +1531,13 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
       const bottomY = page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 16), 24);
       const instance: CanvasElement = {
-        ...JSON.parse(JSON.stringify(comp.template)),
+        ...deepClone(comp.template),
         id: uid('el'),
+        parentId: null,
+        sourceComponentId: comp.id,
+        overriddenProps: [],
         zIndex: maxZ + 1,
-        frame: { ...comp.template.frame, y: bottomY },
+        frame: { ...deepClone(comp.template.frame), y: bottomY },
       };
       const nextProject = mutateActivePageElements(present, (els) => [...els, instance]);
       return pushHistory(state, nextProject, [instance.id]);
@@ -961,7 +1556,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       });
 
     case 'APPLY_AI_OPERATIONS': {
-      let working = JSON.parse(JSON.stringify(present)) as ProjectState;
+      let working = deepClone(present);
 
       for (const op of action.operations) {
         if (op.type === 'update_design_system') {
@@ -984,29 +1579,16 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           if (op.fontFamily) nextDs.fontFamily = op.fontFamily;
           working.designSystem = nextDs;
 
-          const isDark = nextDs.themeMode === 'dark' || nextDs.visualStyles.includes('dark_ui');
           working.pages = working.pages.map((p) => ({
             ...p,
-            elements: p.elements.map((el) => ({
-              ...el,
-              appearance: {
-                ...el.appearance,
-                borderRadius: el.type === 'button' ? Math.max(nextDs.radius, 8) : nextDs.radius,
-                shadow: nextDs.shadow,
-                background:
-                  el.type === 'button' || el.type === 'modal_trigger'
-                    ? nextDs.primaryColor
-                    : el.type === 'hero'
-                    ? isDark
-                      ? '#17233D'
-                      : '#F8FAFC'
-                    : isDark
-                    ? '#131C31'
-                    : '#FFFFFF',
-                textColor: el.type === 'button' || el.type === 'modal_trigger' ? '#FFFFFF' : isDark ? '#F1F5F9' : '#0F172A',
-                borderColor: isDark ? '#24314D' : '#E2E8F0',
-              },
-            })),
+            elements: p.elements.map((el) =>
+              applyDesignSystemTokensToElement(el, nextDs, {
+                themeOrStyleChanged: true,
+                primaryChanged: true,
+                radiusChanged: true,
+                shadowChanged: true,
+              })
+            ),
           }));
         }
 
@@ -1097,9 +1679,10 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           const gap = typeof op.gap === 'number' ? Math.max(8, Math.min(48, op.gap)) : 20;
           const pad = typeof op.padding === 'number' ? Math.max(8, Math.min(48, op.padding)) : 24;
           working = mutateActivePageElements(working, (els) => {
-            const sorted = [...els].sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x);
+            const roots = els.filter((e) => !e.parentId).sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x);
+            const children = els.filter((e) => Boolean(e.parentId));
             let curY = 20;
-            return sorted.map((el) => {
+            const laidOutRoots = roots.map((el) => {
               const updated = {
                 ...el,
                 frame: { ...el.frame, x: 24, y: curY },
@@ -1108,6 +1691,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
               curY += el.frame.height + gap;
               return updated;
             });
+            return [...laidOutRoots, ...children];
           });
         }
 
@@ -1233,286 +1817,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       return pushHistory(state, syncProjectNav(working));
     }
 
-    case 'UPDATE_GIS_CONFIG': {
-      if (!present.gis) return state;
-      const nextGis: GISProjectConfig = { ...present.gis, ...action.patch };
-      return pushHistory(state, {
-        ...present,
-        gis: nextGis,
-        metadata: {
-          ...present.metadata,
-          selectedLayout: nextGis.mapLayout,
-          requiredFeatures: nextGis.enabledGISFeatures.map((f) => f.replace(/_/g, ' ')),
-        },
-      });
-    }
-
-    case 'SET_GIS_VIEWPORT': {
-      if (!present.gis) return state;
-      return {
-        ...state,
-        present: {
-          ...present,
-          gis: {
-            ...present.gis,
-            center: action.center,
-            zoom: action.zoom,
-          },
-        },
-      };
-    }
-
-    case 'ADD_GIS_LAYER': {
-      if (!present.gis) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: [...present.gis.layers, action.layer],
-        },
-      });
-    }
-
-    case 'UPDATE_GIS_LAYER': {
-      if (!present.gis) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: present.gis.layers.map((l) =>
-            l.id === action.layerId ? { ...l, ...action.patch } : l
-          ),
-        },
-      });
-    }
-
-    case 'DELETE_GIS_LAYER': {
-      if (!present.gis || present.gis.layers.length <= 1) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: present.gis.layers.filter((l) => l.id !== action.layerId),
-        },
-      });
-    }
-
-    case 'REORDER_GIS_LAYER': {
-      if (!present.gis) return state;
-      const sorted = [...present.gis.layers].sort((a, b) => a.zIndex - b.zIndex);
-      const idx = sorted.findIndex((l) => l.id === action.layerId);
-      if (idx === -1) return state;
-      const swapIdx = action.direction === 'up' ? idx + 1 : idx - 1;
-      if (swapIdx < 0 || swapIdx >= sorted.length) return state;
-      const temp = sorted[idx];
-      sorted[idx] = sorted[swapIdx];
-      sorted[swapIdx] = temp;
-      const normalized = sorted.map((l, i) => ({ ...l, zIndex: i + 1 }));
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: normalized,
-        },
-      });
-    }
-
-    case 'ADD_GIS_FEATURE': {
-      if (!present.gis) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: present.gis.layers.map((l) =>
-            l.id === action.layerId
-              ? { ...l, features: [...l.features, action.feature] }
-              : l
-          ),
-        },
-      });
-    }
-
-    case 'UPDATE_GIS_FEATURE': {
-      if (!present.gis) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: present.gis.layers.map((l) =>
-            l.id === action.layerId
-              ? {
-                  ...l,
-                  features: l.features.map((f) =>
-                    f.id === action.featureId ? { ...f, ...action.patch } : f
-                  ),
-                }
-              : l
-          ),
-        },
-      });
-    }
-
-    case 'DELETE_GIS_FEATURE': {
-      if (!present.gis) return state;
-      return pushHistory(state, {
-        ...present,
-        gis: {
-          ...present.gis,
-          layers: present.gis.layers.map((l) =>
-            l.id === action.layerId
-              ? { ...l, features: l.features.filter((f) => f.id !== action.featureId) }
-              : l
-          ),
-        },
-      });
-    }
-
-    case 'UPDATE_CODE_FILE': {
-      if (!present.codeProject) return state;
-      const existing = present.codeProject.files[action.path];
-      if (!existing) return state;
-      const updatedFile: CodeFileEntry = {
-        ...existing,
-        content: action.content,
-        size: action.content.length,
-      };
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          files: {
-            ...present.codeProject.files,
-            [action.path]: updatedFile,
-          },
-          analysis: action.analysis ?? present.codeProject.analysis,
-        },
-      });
-    }
-
-    case 'CREATE_CODE_FILE': {
-      if (!present.codeProject) return state;
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          files: {
-            ...present.codeProject.files,
-            [action.file.path]: action.file,
-          },
-          analysis: action.analysis ?? present.codeProject.analysis,
-        },
-      });
-    }
-
-    case 'DELETE_CODE_FILE': {
-      if (!present.codeProject || !present.codeProject.files[action.path]) return state;
-      const nextFiles = { ...present.codeProject.files };
-      delete nextFiles[action.path];
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          files: nextFiles,
-          analysis: action.analysis ?? present.codeProject.analysis,
-        },
-      });
-    }
-
-    case 'RENAME_CODE_FILE': {
-      if (!present.codeProject || !present.codeProject.files[action.oldPath]) return state;
-      if (present.codeProject.files[action.newPath]) return state;
-      const nextFiles = { ...present.codeProject.files };
-      const target = nextFiles[action.oldPath];
-      delete nextFiles[action.oldPath];
-      nextFiles[action.newPath] = { ...target, path: action.newPath };
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          files: nextFiles,
-          analysis: action.analysis ?? present.codeProject.analysis,
-        },
-      });
-    }
-
-    case 'SET_CODE_ANALYSIS': {
-      if (!present.codeProject) return state;
-      return {
-        ...state,
-        present: {
-          ...present,
-          codeProject: {
-            ...present.codeProject,
-            analysis: action.analysis,
-          },
-        },
-      };
-    }
-
-    case 'UPDATE_CODE_ENV': {
-      if (!present.codeProject) return state;
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          envVars: action.envVars,
-        },
-      });
-    }
-
-    case 'CREATE_CODE_BACKUP': {
-      if (!present.codeProject) return state;
-      const snap = {
-        id: uid('bak'),
-        label: action.label.trim() || `Snapshot ${present.codeProject.backups.length + 1}`,
-        createdAt: new Date().toISOString(),
-        files: JSON.parse(JSON.stringify(present.codeProject.files)) as Record<string, CodeFileEntry>,
-      };
-      return {
-        ...state,
-        present: {
-          ...present,
-          codeProject: {
-            ...present.codeProject,
-            backups: [snap, ...present.codeProject.backups.slice(0, 14)],
-          },
-        },
-      };
-    }
-
-    case 'RESTORE_CODE_SNAPSHOT': {
-      if (!present.codeProject) return state;
-      const sourceFiles =
-        action.backupId === 'original'
-          ? present.codeProject.originalFiles
-          : present.codeProject.backups.find((b) => b.id === action.backupId)?.files;
-      if (!sourceFiles) return state;
-      // Preserve current state in backup list before restoring
-      const preRestoreBackup = {
-        id: uid('bak'),
-        label: 'Before restore',
-        createdAt: new Date().toISOString(),
-        files: JSON.parse(JSON.stringify(present.codeProject.files)) as Record<string, CodeFileEntry>,
-      };
-      return pushHistory(state, {
-        ...present,
-        codeProject: {
-          ...present.codeProject,
-          files: JSON.parse(JSON.stringify(sourceFiles)) as Record<string, CodeFileEntry>,
-          backups: [preRestoreBackup, ...present.codeProject.backups.slice(0, 14)],
-          analysis: action.analysis ?? present.codeProject.analysis,
-        },
-      });
-    }
-
     default:
       return state;
   }
-}
-
-function syncProjectNav(project: ProjectState): ProjectState {
-  return {
-    ...project,
-    pages: syncNavAcrossPages(project.pages),
-  };
 }

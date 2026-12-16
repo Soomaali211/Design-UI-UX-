@@ -1,51 +1,66 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  Box,
   Check,
   ChevronDown,
-  FileCode2,
-  FolderOpen,
+  Component,
+  FolderPlus,
   Frame,
-  Grid3x3,
+  Grid,
   Hand,
   Image as ImageIcon,
-  LayoutGrid,
+  LayoutTemplate,
   Maximize2,
-  MessageSquarePlus,
+  MessageSquare,
   Minimize2,
-  MonitorSmartphone,
+  MoreHorizontal,
   MousePointer2,
   Move,
   PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
-  Plus,
   Redo2,
   RotateCcw,
   Ruler,
   Save,
   Settings,
-  Shapes,
-  SlidersHorizontal,
+  ShieldCheck,
+  Smartphone,
   Sparkles,
-  SquareStack,
+  Square,
   Trash2,
   Type,
   Undo2,
   ZoomIn,
   ZoomOut,
+  Magnet,
 } from 'lucide-react';
-import {
-  CanvasToolId,
-  ProjectState,
-  SavedProjectSummary,
-  WorkspaceState,
-} from '../types/studio';
+import { CanvasToolId, SavedProjectSummary, WorkspaceState } from '../types/studio';
+import { WorkspaceLayoutMode } from '../utils/workspaceLayout';
 
-interface StudioTopToolbarProps {
-  project: ProjectState;
+export const CANVAS_TOOLS: { id: CanvasToolId; label: string; short: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'select', label: 'Select (V)', short: 'Select', icon: MousePointer2 },
+  { id: 'move', label: 'Move (M)', short: 'Move', icon: Move },
+  { id: 'pan', label: 'Hand / Pan (H)', short: 'Pan', icon: Hand },
+  { id: 'frame', label: 'Frame (F)', short: 'Frame', icon: Frame },
+  { id: 'section', label: 'Section (S)', short: 'Section', icon: LayoutTemplate },
+  { id: 'container', label: 'Container', short: 'Box', icon: Box },
+  { id: 'shapes', label: 'Shape / Card (R)', short: 'Card', icon: Square },
+  { id: 'text', label: 'Text (T)', short: 'Text', icon: Type },
+  { id: 'button', label: 'Button (B)', short: 'Button', icon: MousePointer2 },
+  { id: 'image', label: 'Image (I)', short: 'Image', icon: ImageIcon },
+  { id: 'components', label: 'Components (C)', short: 'Assets', icon: Component },
+  { id: 'comment', label: 'Comment (N)', short: 'Note', icon: MessageSquare },
+];
+
+export interface StudioTopToolbarProps {
+  projectName: string;
+  activeProjectId: string;
   savedProjects: SavedProjectSummary[];
   workspace: WorkspaceState;
+  layoutMode?: WorkspaceLayoutMode;
   canUndo: boolean;
   canRedo: boolean;
   saveFlash: boolean;
@@ -58,34 +73,19 @@ interface StudioTopToolbarProps {
   onDeleteSavedProject: (id: string) => void;
   onSelectTool: (tool: CanvasToolId) => void;
   onUpdateWorkspace: (patch: Partial<WorkspaceState>) => void;
-  onFitToScreen: () => void;
+  onFitZoom: () => void;
   onRestoreDefaultWorkspace: () => void;
   onToggleAiDrawer: () => void;
   onOpenHandoff: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings: () => void;
 }
 
-const DESIGN_TOOLS: {
-  id: CanvasToolId;
-  label: string;
-  shortcut: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2 },
-  { id: 'move', label: 'Move', shortcut: 'M', icon: Move },
-  { id: 'pan', label: 'Pan', shortcut: 'H', icon: Hand },
-  { id: 'frame', label: 'Frame', shortcut: 'F', icon: Frame },
-  { id: 'text', label: 'Text', shortcut: 'T', icon: Type },
-  { id: 'shapes', label: 'Shapes', shortcut: 'R', icon: Shapes },
-  { id: 'image', label: 'Image', shortcut: 'I', icon: ImageIcon },
-  { id: 'components', label: 'Components', shortcut: 'C', icon: LayoutGrid },
-  { id: 'comment', label: 'Comment', shortcut: 'N', icon: MessageSquarePlus },
-];
-
 export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
-  project,
+  projectName,
+  activeProjectId,
   savedProjects,
   workspace,
+  layoutMode = 'wide',
   canUndo,
   canRedo,
   saveFlash,
@@ -98,432 +98,660 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
   onDeleteSavedProject,
   onSelectTool,
   onUpdateWorkspace,
-  onFitToScreen,
+  onFitZoom,
   onRestoreDefaultWorkspace,
   onToggleAiDrawer,
   onOpenHandoff,
   onOpenSettings,
 }) => {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{ top: number; left: number; right: number }>({ top: 52, left: 8, right: 8 });
+  const projectBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const isCompact = layoutMode === 'compact';
+  const isWide = layoutMode === 'wide';
+
+  useEffect(() => {
+    if (!projectMenuOpen && !moreMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProjectMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [projectMenuOpen, moreMenuOpen]);
+
+  const toggleProjectMenu = () => {
+    setMoreMenuOpen(false);
+    if (!projectMenuOpen && projectBtnRef.current) {
+      const rect = projectBtnRef.current.getBoundingClientRect();
+      setMenuAnchor({
+        top: Math.min(window.innerHeight - 160, rect.bottom + 6),
+        left: Math.max(8, Math.min(window.innerWidth - 276, rect.left)),
+        right: 8,
+      });
+    }
+    setProjectMenuOpen((v) => !v);
+  };
+
+  const toggleMoreMenu = () => {
+    setProjectMenuOpen(false);
+    if (!moreMenuOpen && moreBtnRef.current) {
+      const rect = moreBtnRef.current.getBoundingClientRect();
+      setMenuAnchor({
+        top: Math.min(window.innerHeight - 240, rect.bottom + 6),
+        left: 8,
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    }
+    setMoreMenuOpen((v) => !v);
+  };
 
   return (
-    <header className="bg-slate-950 text-slate-100 border-b border-slate-800 shrink-0 select-none z-40">
-      {/* Row 1: Project Controls + Preview Controls + AI & Handoff */}
-      <div className="min-h-11 px-2.5 sm:px-3 py-1 flex items-center justify-between gap-2 border-b border-slate-800/90 overflow-x-auto studio-scroll">
-        {/* Left: Brand + Project Switcher + Save + Undo/Redo */}
-        <div className="flex items-center gap-2 min-w-0">
-          <button data-touch-target
+    <header className="bg-[#181A1F] text-slate-100 border-b border-[#2D313B] shrink-0 select-none z-30">
+      {/* Row 1: Primary Figma-style Chrome Bar */}
+      <div className="min-h-[48px] px-1.5 sm:px-3 py-0.5 flex items-center justify-between gap-1.5">
+        {/* Left Cluster: Brand, Project Switcher, Undo/Redo */}
+        <div className="flex items-center gap-1 min-w-0 flex-1">
+          <button
+            data-touch-target
             type="button"
             onClick={onOpenNewProjectHub}
-            title="New Project Hub"
-            className="flex items-center gap-2 pr-1.5 hover:opacity-90 shrink-0 cursor-pointer"
+            title="All Projects"
+            aria-label="Open Projects Hub"
+            className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white font-display font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-display font-bold text-xs text-white shrink-0">
-              F
-            </div>
-            <span className="font-display font-bold text-xs tracking-tight text-white hidden sm:inline">
-              Forma
-            </span>
+            F
           </button>
 
-          <div className="relative min-w-0">
-            <button data-touch-target
-              type="button"
-              onClick={() => setProjectMenuOpen((v) => !v)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs transition-colors max-w-[230px] cursor-pointer"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span className="font-semibold text-white truncate">{project.metadata.name}</span>
-              <span className="text-slate-400 text-[11px] hidden md:inline truncate">
-                · {project.metadata.category.split('/')[0].trim()}
-              </span>
-              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
-            </button>
-
-            {projectMenuOpen && (
-              <div
-                onMouseLeave={() => setProjectMenuOpen(false)}
-                className="absolute left-0 mt-1.5 w-80 bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-2 z-50"
-              >
-                <div className="flex items-center justify-between px-2 py-1.5 border-b border-slate-100 mb-1">
-                  <span className="text-xs font-bold text-slate-900">Switch or Create Project</span>
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => {
-                      setProjectMenuOpen(false);
-                      onOpenNewProjectHub();
-                    }}
-                    className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>New Project</span>
-                  </button>
-                </div>
-
-                <div className="max-h-56 overflow-y-auto studio-scroll space-y-1">
-                  {savedProjects.map((p) => (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs ${
-                        p.id === project.metadata.id ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <button data-touch-target
-                        type="button"
-                        onClick={() => {
-                          onLoadProject(p.id);
-                          setProjectMenuOpen(false);
-                        }}
-                        className="flex-1 text-left min-w-0"
-                      >
-                        <div className="font-semibold truncate">{p.name}</div>
-                        <div className="text-[11px] text-slate-500 tabular-nums truncate">
-                          {p.category} · {p.pageCount} pages
-                        </div>
-                      </button>
-                      {savedProjects.length > 1 && p.id !== project.metadata.id && (
-                        <button data-touch-target
-                          type="button"
-                          onClick={() => onDeleteSavedProject(p.id)}
-                          title="Delete saved project"
-                          className="p-1 text-slate-400 hover:text-red-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <button data-touch-target
+          <button
+            ref={projectBtnRef}
+            data-touch-target
             type="button"
-            onClick={onOpenNewProjectHub}
-            title="Create New Project"
-            className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={toggleProjectMenu}
+            aria-expanded={projectMenuOpen}
+            className="h-9 sm:h-8 px-2 rounded-lg hover:bg-[#252932] text-left flex items-center gap-1.5 min-w-0 max-w-[160px] sm:max-w-[240px] cursor-pointer transition-colors"
           >
-            <Plus className="w-3 h-3" />
-            <span>New</span>
+            <span className="text-xs font-semibold text-slate-100 truncate">{projectName}</span>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </button>
 
-          <button data-touch-target
-            type="button"
-            onClick={onSaveProject}
-            title="Save project locally"
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              saveFlash ? 'bg-emerald-600 text-white' : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800'
-            }`}
-          >
-            {saveFlash ? <Check className="w-3 h-3" /> : <Save className="w-3 h-3" />}
-            <span>{saveFlash ? 'Saved' : 'Save'}</span>
-          </button>
+          <div className="w-px h-5 bg-[#2D313B] mx-0.5 shrink-0 hidden sm:block" />
 
-          <div className="flex items-center border-l border-slate-800 pl-2 gap-0.5 shrink-0">
-            <button data-touch-target
+          <div className="flex items-center shrink-0">
+            <button
+              data-touch-target
               type="button"
-              disabled={!canUndo}
               onClick={onUndo}
-              title="Undo (Ctrl/Cmd+Z)"
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-300 cursor-pointer"
+              disabled={!canUndo}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              <Undo2 className="w-4 h-4" />
             </button>
-            <button data-touch-target
+            <button
+              data-touch-target
               type="button"
-              disabled={!canRedo}
               onClick={onRedo}
-              title="Redo (Ctrl/Cmd+Y)"
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-300 cursor-pointer"
+              disabled={!canRedo}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
             >
-              <Redo2 className="w-3.5 h-3.5" />
+              <Redo2 className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Center/Right: Preview Controls + AI + Handoff */}
-        <div className="flex items-center gap-1.5 overflow-x-auto studio-scroll shrink-0">
-          {/* Visual Look | Wireframe toggle */}
-          <div className="flex items-center p-0.5 rounded-md bg-slate-900 border border-slate-800 shrink-0">
-            <button data-touch-target
+        {/* Center Cluster (Medium & Wide): Visual / Wireframe Toggle */}
+        {!isCompact && (
+          <div className="flex items-center bg-[#111317] border border-[#2D313B] rounded-lg p-0.5 shrink-0">
+            <button
               type="button"
               onClick={() => onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas' })}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                 workspace.previewMode === 'canvas' && workspace.canvasMode === 'design'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
-              Visual Look
+              Design
             </button>
-            <button data-touch-target
+            <button
               type="button"
               onClick={() => onUpdateWorkspace({ canvasMode: 'wireframe', previewMode: 'canvas' })}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                 workspace.previewMode === 'canvas' && workspace.canvasMode === 'wireframe'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               Wireframe
             </button>
           </div>
+        )}
 
-          <button data-touch-target
+        {/* Right Cluster */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            data-touch-target
             type="button"
-            onClick={() =>
-              onUpdateWorkspace({
-                previewMode: workspace.previewMode === 'responsive' ? 'canvas' : 'responsive',
-              })
-            }
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-              workspace.previewMode === 'responsive'
-                ? 'bg-blue-600 border-blue-500 text-white'
-                : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+            onClick={onSaveProject}
+            title="Save Project"
+            aria-label="Save Project"
+            className={`h-9 sm:h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              saveFlash
+                ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                : 'hover:bg-[#252932] text-slate-200'
             }`}
           >
-            <MonitorSmartphone className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Responsive</span>
+            {saveFlash ? <Check className="w-4 h-4 text-emerald-400" /> : <Save className="w-4 h-4" />}
+            {!isCompact && <span>{saveFlash ? 'Saved' : 'Save'}</span>}
           </button>
 
-          <button data-touch-target
+          {!isCompact && (
+            <button
+              data-touch-target
+              type="button"
+              onClick={() =>
+                onUpdateWorkspace({
+                  previewMode: workspace.previewMode === 'responsive' ? 'canvas' : 'responsive',
+                  bottomFullscreen: 'none',
+                })
+              }
+              title="Responsive Breakpoints"
+              className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                workspace.previewMode === 'responsive'
+                  ? 'bg-[#252932] text-white border border-slate-600'
+                  : 'text-slate-300 hover:bg-[#252932] hover:text-white'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Responsive</span>
+            </button>
+          )}
+
+          <button
+            data-touch-target
             type="button"
             onClick={() =>
               onUpdateWorkspace({
                 previewMode: workspace.previewMode === 'prototype' ? 'canvas' : 'prototype',
+                bottomFullscreen: 'none',
               })
             }
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+            title="Run Interactive Prototype"
+            aria-label="Run Interactive Prototype"
+            className={`h-9 w-9 sm:h-8 sm:w-auto sm:px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               workspace.previewMode === 'prototype'
-                ? 'bg-emerald-600 border-emerald-500 text-white'
-                : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#2563EB] hover:bg-blue-500 text-white'
             }`}
           >
-            <Play className="w-3.5 h-3.5" />
-            <span>Prototype</span>
+            <Play className="w-3.5 h-3.5 fill-current" />
+            {!isCompact && <span>Prototype</span>}
           </button>
 
-          <button data-touch-target
-            type="button"
-            onClick={onToggleAiDrawer}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              aiDrawerOpen ? 'bg-indigo-600 text-white' : 'bg-indigo-500/20 text-indigo-200 hover:bg-indigo-500/35'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">AI Copilot</span>
-          </button>
+          {!isCompact && (
+            <>
+              <button
+                data-touch-target
+                type="button"
+                onClick={onToggleAiDrawer}
+                title="AI Design Assistant"
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  aiDrawerOpen ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-[#252932] hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">AI</span>
+              </button>
 
-          <button data-touch-target
-            type="button"
-            onClick={onOpenHandoff}
-            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              project.approval.status === 'approved'
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-100'
-            }`}
-          >
-            <FileCode2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {project.approval.status === 'approved' ? 'Approved · Export' : 'Handoff'}
-            </span>
-          </button>
+              <button
+                data-touch-target
+                type="button"
+                onClick={onOpenHandoff}
+                title="Validate & Handoff"
+                className="h-8 px-2.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-[#252932] hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">Handoff</span>
+              </button>
 
-          {onOpenSettings && (
-            <button data-touch-target
+              <button
+                data-touch-target
+                type="button"
+                onClick={onOpenSettings}
+                title="Settings & Storage"
+                aria-label="Settings"
+                className="h-8 w-8 rounded-lg text-slate-300 hover:bg-[#252932] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </>
+          )}
+
+          {isCompact && (
+            <button
+              ref={moreBtnRef}
+              data-touch-target
               type="button"
-              onClick={onOpenSettings}
-              title="Settings, Storage & Updates"
-              className="min-h-[36px] sm:min-h-0 p-1.5 sm:px-2 sm:py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={toggleMoreMenu}
+              aria-expanded={moreMenuOpen}
+              aria-label="More workspace options"
+              className="h-9 w-9 rounded-lg hover:bg-[#252932] text-slate-200 flex items-center justify-center cursor-pointer"
             >
-              <Settings className="w-3.5 h-3.5 text-slate-300" />
-              <span className="hidden lg:inline text-[11px] font-medium">Settings</span>
+              <MoreHorizontal className="w-5 h-5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Row 2: Design Tools + View Controls + Workspace Controls */}
-      <div className="h-9 bg-slate-900/95 px-3 flex items-center justify-between gap-3 overflow-x-auto studio-scroll">
-        {/* Design Tools */}
-        <div className="flex items-center gap-0.5 shrink-0">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mr-1.5 hidden xl:inline">
-            Tools
-          </span>
-          {DESIGN_TOOLS.map((tool) => {
-            const Icon = tool.icon;
-            const active = workspace.activeTool === tool.id && workspace.previewMode === 'canvas';
-            return (
-              <button data-touch-target
-                key={tool.id}
-                type="button"
-                onClick={() => onSelectTool(tool.id)}
-                title={`${tool.label} (${tool.shortcut})`}
-                className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
-                  active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden 2xl:inline">{tool.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* Row 2: Wide Desktop Tool Strip (On compact/medium, tools move to floating Figma UI3 bottom dock) */}
+      {isWide && workspace.previewMode === 'canvas' && (
+        <div className="min-h-[40px] px-3 py-1 bg-[#20232A] border-t border-[#2D313B] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          {/* Tools */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            {CANVAS_TOOLS.map((tool) => {
+              const Icon = tool.icon;
+              const active = workspace.activeTool === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => onSelectTool(tool.id)}
+                  title={tool.label}
+                  className={`h-8 px-2 rounded-md text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-300 hover:bg-[#2B303B] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span className="hidden 2xl:inline">{tool.short}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        {/* View Controls */}
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="flex items-center border border-slate-800 rounded bg-slate-950/60">
-            <button data-touch-target
+          {/* Zoom & View Guides */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
               type="button"
-              onClick={() =>
-                onUpdateWorkspace({ zoom: Math.max(0.3, Number((workspace.zoom - 0.1).toFixed(2))) })
-              }
-              title="Zoom Out (Ctrl+-)"
-              className="p-1 text-slate-300 hover:text-white cursor-pointer"
+              onClick={() => onUpdateWorkspace({ zoom: Math.max(0.25, Number((workspace.zoom - 0.1).toFixed(2))) })}
+              title="Zoom Out"
+              className="h-7 w-7 rounded hover:bg-[#2B303B] flex items-center justify-center text-slate-300 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <button data-touch-target
+            <button
               type="button"
-              onClick={() => onUpdateWorkspace({ zoom: 1 })}
-              title="Actual Size (100%)"
-              className="px-1.5 text-[11px] font-mono tabular-nums text-slate-200 hover:text-blue-400 cursor-pointer"
+              onClick={() => onUpdateWorkspace({ zoom: 1, panOffset: { x: 0, y: 0 } })}
+              title="Reset to 100%"
+              className="h-7 px-1.5 rounded hover:bg-[#2B303B] text-[11px] font-mono tabular-nums text-slate-200 cursor-pointer"
             >
               {Math.round(workspace.zoom * 100)}%
             </button>
-            <button data-touch-target
+            <button
               type="button"
-              onClick={() =>
-                onUpdateWorkspace({ zoom: Math.min(1.6, Number((workspace.zoom + 0.1).toFixed(2))) })
-              }
-              title="Zoom In (Ctrl++)"
-              className="p-1 text-slate-300 hover:text-white cursor-pointer"
+              onClick={() => onUpdateWorkspace({ zoom: Math.min(2, Number((workspace.zoom + 0.1).toFixed(2))) })}
+              title="Zoom In"
+              className="h-7 w-7 rounded hover:bg-[#2B303B] flex items-center justify-center text-slate-300 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
+            <button
+              type="button"
+              onClick={onFitZoom}
+              title="Fit Artboard"
+              className="h-7 px-2 rounded hover:bg-[#2B303B] text-[11px] font-medium text-slate-300 cursor-pointer"
+            >
+              Fit
+            </button>
+
+            <div className="w-px h-4 bg-[#2D313B] mx-1" />
+
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
+              title="Toggle Canvas Grid"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.showGrid ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
+              title="Toggle Rulers"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.showRulers ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <Ruler className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
+              title="Toggle Snap & Smart Guides"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.snapToGrid ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <Magnet className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-px h-4 bg-[#2D313B] mx-1" />
+
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
+              title="Toggle Layers & Assets Panel"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.leftOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <PanelLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
+              title="Toggle Pages & Flow Dock"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.bottomOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <PanelBottom className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
+              title="Toggle Properties Inspector"
+              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
+                workspace.rightOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
+              }`}
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateWorkspace({
+                  isFullscreenCanvas: !workspace.isFullscreenCanvas,
+                  leftOpen: workspace.isFullscreenCanvas,
+                  rightOpen: workspace.isFullscreenCanvas,
+                  bottomOpen: false,
+                })
+              }
+              title={workspace.isFullscreenCanvas ? 'Show Panels' : 'Focus Canvas'}
+              className="h-7 w-7 rounded hover:bg-[#2B303B] text-slate-300 flex items-center justify-center cursor-pointer"
+            >
+              {workspace.isFullscreenCanvas ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onRestoreDefaultWorkspace}
+              title="Reset Workspace Layout"
+              className="h-7 w-7 rounded hover:bg-[#2B303B] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
           </div>
-
-          <button data-touch-target
-            type="button"
-            onClick={onFitToScreen}
-            title="Fit to Screen"
-            className="px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap cursor-pointer"
-          >
-            Fit
-          </button>
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ zoom: 1, panOffset: { x: 0, y: 0 } })}
-            title="Actual Size (100%)"
-            className="px-2 py-1 rounded text-[11px] font-mono font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap hidden sm:inline-block cursor-pointer"
-          >
-            100%
-          </button>
-
-          <div className="h-3.5 w-px bg-slate-800 mx-0.5" />
-
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
-            title="Toggle Canvas Grid"
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.showGrid ? 'bg-slate-800 text-blue-400' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Grid3x3 className="w-3 h-3" />
-            <span className="hidden md:inline">Grid</span>
-          </button>
-
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
-            title="Toggle Rulers"
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.showRulers ? 'bg-slate-800 text-blue-400' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Ruler className="w-3 h-3" />
-            <span className="hidden lg:inline">Rulers</span>
-          </button>
-
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ showGuides: !workspace.showGuides })}
-            title="Toggle Snap Guides"
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.showGuides ? 'bg-slate-800 text-blue-400' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <SlidersHorizontal className="w-3 h-3" />
-            <span className="hidden lg:inline">Guides</span>
-          </button>
-
-          <button data-touch-target
-            type="button"
-            onClick={() =>
-              onUpdateWorkspace({
-                isFullscreenCanvas: !workspace.isFullscreenCanvas,
-                leftOpen: workspace.isFullscreenCanvas ? true : false,
-                rightOpen: workspace.isFullscreenCanvas ? true : false,
-                bottomOpen: workspace.isFullscreenCanvas ? true : false,
-              })
-            }
-            title={workspace.isFullscreenCanvas ? 'Exit Fullscreen Canvas' : 'Fullscreen Canvas'}
-            className={`p-1 rounded cursor-pointer ${
-              workspace.isFullscreenCanvas ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            {workspace.isFullscreenCanvas ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          </button>
         </div>
+      )}
 
-        {/* Workspace Controls */}
-        <div className="flex items-center gap-1 shrink-0 border-l border-slate-800 pl-2">
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
-            title={workspace.leftOpen ? 'Hide Left Panel' : 'Show Left Panel'}
-            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.leftOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Left</span>
-          </button>
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
-            title={workspace.bottomOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
-            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.bottomOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <PanelBottom className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Bottom</span>
-          </button>
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
-            title={workspace.rightOpen ? 'Hide Right Inspector' : 'Show Right Inspector'}
-            className={`min-h-[44px] min-w-[44px] px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-              workspace.rightOpen ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <PanelRight className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Right</span>
-          </button>
-          <button data-touch-target
-            type="button"
-            onClick={onRestoreDefaultWorkspace}
-            title="Restore Default Workspace"
-            className="px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span className="hidden 2xl:inline">Reset Layout</span>
-          </button>
-        </div>
-      </div>
+      {/* Portal: Project Switcher Dropdown */}
+      {projectMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[1100]" onClick={() => setProjectMenuOpen(false)}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ top: menuAnchor.top, left: menuAnchor.left }}
+              className="fixed w-[268px] max-w-[calc(100vw-16px)] rounded-xl bg-[#1E2128] border border-[#323744] shadow-2xl text-slate-100 overflow-hidden"
+            >
+              <div className="p-2 border-b border-[#2D313B]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectMenuOpen(false);
+                    onOpenNewProjectHub();
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  <span>New Project / All Projects</span>
+                </button>
+              </div>
+              <div className="max-h-64 overflow-y-auto studio-scroll p-1.5 space-y-0.5">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Recent Projects ({savedProjects.length})
+                </div>
+                {savedProjects.map((sp) => {
+                  const isActive = sp.id === activeProjectId;
+                  return (
+                    <div
+                      key={sp.id}
+                      className={`flex items-center gap-1 rounded-lg px-2 py-1 ${
+                        isActive ? 'bg-[#2563EB]/20 text-white' : 'hover:bg-[#292D36] text-slate-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          if (!isActive) onLoadProject(sp.id);
+                        }}
+                        className="flex-1 min-w-0 min-h-[36px] text-left cursor-pointer"
+                      >
+                        <div className="text-xs font-medium truncate">{sp.name}</div>
+                        <div className="text-[10px] text-slate-400 tabular-nums">
+                          {sp.pageCount} pages · {sp.category}
+                        </div>
+                      </button>
+                      {savedProjects.length > 1 && !isActive && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSavedProject(sp.id);
+                          }}
+                          title="Delete project"
+                          aria-label={`Delete ${sp.name}`}
+                          className="h-8 w-8 rounded-md hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="p-1.5 border-t border-[#2D313B]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectMenuOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg hover:bg-[#292D36] text-xs text-slate-300 flex items-center gap-2 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Settings, Backup &amp; Storage</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Portal: Compact Mobile Overflow Menu */}
+      {moreMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[1100]" onClick={() => setMoreMenuOpen(false)}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ top: menuAnchor.top, right: menuAnchor.right }}
+              className="fixed w-[248px] max-w-[calc(100vw-16px)] rounded-xl bg-[#1E2128] border border-[#323744] shadow-2xl text-slate-100 p-2 space-y-2"
+            >
+              {/* Mode Switch */}
+              <div className="grid grid-cols-2 gap-1 bg-[#14161B] p-1 rounded-lg border border-[#2D313B]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas' });
+                    setMoreMenuOpen(false);
+                  }}
+                  className={`min-h-[36px] rounded-md text-xs font-semibold cursor-pointer ${
+                    workspace.canvasMode === 'design' && workspace.previewMode === 'canvas'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  Design
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateWorkspace({ canvasMode: 'wireframe', previewMode: 'canvas' });
+                    setMoreMenuOpen(false);
+                  }}
+                  className={`min-h-[36px] rounded-md text-xs font-semibold cursor-pointer ${
+                    workspace.canvasMode === 'wireframe' && workspace.previewMode === 'canvas'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  Wireframe
+                </button>
+              </div>
+
+              {/* Zoom Row */}
+              <div className="flex items-center justify-between gap-1 bg-[#14161B] px-2 py-1 rounded-lg border border-[#2D313B]">
+                <button
+                  type="button"
+                  onClick={() => onUpdateWorkspace({ zoom: Math.max(0.25, Number((workspace.zoom - 0.1).toFixed(2))) })}
+                  className="h-9 w-9 rounded hover:bg-[#292D36] flex items-center justify-center"
+                  aria-label="Zoom Out"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono tabular-nums">{Math.round(workspace.zoom * 100)}%</span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateWorkspace({ zoom: Math.min(2, Number((workspace.zoom + 0.1).toFixed(2))) })}
+                  className="h-9 w-9 rounded hover:bg-[#292D36] flex items-center justify-center"
+                  aria-label="Zoom In"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFitZoom();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="h-9 px-2.5 rounded bg-[#292D36] text-xs font-semibold"
+                >
+                  Fit
+                </button>
+              </div>
+
+              {/* Quick Actions */}
+              <div className="space-y-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateWorkspace({
+                      previewMode: workspace.previewMode === 'responsive' ? 'canvas' : 'responsive',
+                    });
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left"
+                >
+                  <Smartphone className="w-4 h-4 text-slate-400" />
+                  <span>Responsive Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleAiDrawer();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left"
+                >
+                  <Sparkles className="w-4 h-4 text-indigo-400" />
+                  <span>AI Design Assistant</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenHandoff();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Validate &amp; Handoff</span>
+                </button>
+                <div className="h-px bg-[#2D313B] my-1" />
+                <button
+                  type="button"
+                  onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Grid className="w-4 h-4 text-slate-400" />
+                    Canvas Grid
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">{workspace.showGrid ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Magnet className="w-4 h-4 text-slate-400" />
+                    Snap &amp; Guides
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">{workspace.snapToGrid ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRestoreDefaultWorkspace();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5"
+                >
+                  <RotateCcw className="w-4 h-4 text-slate-400" />
+                  <span>Reset Layout</span>
+                </button>
+                <div className="h-px bg-[#2D313B] my-1" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenSettings();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5"
+                >
+                  <Settings className="w-4 h-4 text-slate-400" />
+                  <span>Settings &amp; Storage</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </header>
   );
 };

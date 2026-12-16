@@ -56,16 +56,11 @@ interface GitHubReleaseApi {
 }
 
 export function detectRuntimePlatform(): AppPlatformKind {
-  if (typeof window !== 'undefined' && window.formaDesktop) return 'windows';
   if (Capacitor.isNativePlatform() || Capacitor.getPlatform() === 'android') return 'android';
   return 'web';
 }
 
 export async function getPlatformBuildInfo(): Promise<PlatformBuildInfo> {
-  if (typeof window !== 'undefined' && window.formaDesktop) {
-    return window.formaDesktop.getPlatformInfo();
-  }
-
   const storageLocation = await getStorageLocationLabel();
 
   if (Capacitor.isNativePlatform()) {
@@ -98,7 +93,7 @@ export async function getPlatformBuildInfo(): Promise<PlatformBuildInfo> {
 
   return {
     platform: 'web',
-    osLabel: typeof navigator !== 'undefined' ? navigator.platform || 'Web Browser' : 'Web Browser',
+    osLabel: 'Android Preview (Browser)',
     arch: 'browser-sandbox',
     appVersion: RELEASE_CONFIG.version,
     androidVersionCode: RELEASE_CONFIG.androidVersionCode,
@@ -124,13 +119,13 @@ export function createInitialUpdateState(currentVersion: string): UpdateStateSna
 }
 
 /**
- * Fetches latest eligible stable GitHub Release via GitHub REST API,
- * validates required installers (.exe + .apk) and SHA256SUMS.txt, and never selects drafts/prereleases.
+ * Fetches the latest eligible stable GitHub Release for Android APK distribution,
+ * validates the signed .apk asset and SHA256SUMS.txt, and ignores drafts/prereleases.
  */
 export async function fetchLatestGitHubRelease(
   owner: string,
   repo: string,
-  targetPlatform: AppPlatformKind
+  _targetPlatform: AppPlatformKind = 'android'
 ): Promise<GitHubUpdateReleaseInfo | null> {
   const safeOwner = owner.trim();
   const safeRepo = repo.trim();
@@ -158,33 +153,23 @@ export async function fetchLatestGitHubRelease(
   const version = release.tag_name.replace(/^v/i, '');
   const assets = Array.isArray(release.assets) ? release.assets : [];
 
-  const exeAsset = assets.find((a) => a.name.toLowerCase().endsWith('.exe'));
-  const apkAsset = assets.find((a) => a.name.toLowerCase().endsWith('.apk'));
-  const sumsAsset = assets.find((a) => a.name.toLowerCase() === 'sha256sums.txt');
-
-  // Policy: stable releases must publish complete multi-platform assets or matching platform installer
-  const chosenAsset =
-    targetPlatform === 'android'
-      ? apkAsset || null
-      : targetPlatform === 'windows'
-      ? exeAsset || null
-      : exeAsset || apkAsset || null;
+  const apkAsset = assets.find((a) => a.name.toLowerCase().endsWith('.apk')) || null;
+  const sumsAsset = assets.find((a) => a.name.toLowerCase() === 'sha256sums.txt') || null;
 
   let expectedSha256: string | null = null;
-  if (sumsAsset && chosenAsset && isTrustedGitHubReleaseUrl(sumsAsset.browser_download_url)) {
+  if (sumsAsset && apkAsset && isTrustedGitHubReleaseUrl(sumsAsset.browser_download_url)) {
     try {
       const sumsRes = await fetch(sumsAsset.browser_download_url);
       if (sumsRes.ok) {
         const parsed = parseSha256Sums(await sumsRes.text());
-        expectedSha256 = parsed[chosenAsset.name] || null;
+        expectedSha256 = parsed[apkAsset.name] || null;
       }
     } catch {
-      // Checksum asset may not be reachable due to CORS on web preview; native handles verification directly
+      // Checksum manifest may be blocked by CORS in browser preview; native Android verifies directly.
     }
   }
 
   const supportedPlatforms: string[] = [];
-  if (exeAsset) supportedPlatforms.push('Windows (.exe)');
   if (apkAsset) supportedPlatforms.push('Android (.apk)');
 
   return {
@@ -194,12 +179,12 @@ export async function fetchLatestGitHubRelease(
     publishedAt: release.published_at,
     releaseNotes: release.body || 'No release notes provided.',
     htmlUrl: release.html_url,
-    assetName: chosenAsset?.name || null,
+    assetName: apkAsset?.name || null,
     assetDownloadUrl:
-      chosenAsset && isTrustedGitHubReleaseUrl(chosenAsset.browser_download_url)
-        ? chosenAsset.browser_download_url
+      apkAsset && isTrustedGitHubReleaseUrl(apkAsset.browser_download_url)
+        ? apkAsset.browser_download_url
         : null,
-    assetSizeBytes: chosenAsset?.size || null,
+    assetSizeBytes: apkAsset?.size || null,
     expectedSha256,
     checksumsAssetUrl:
       sumsAsset && isTrustedGitHubReleaseUrl(sumsAsset.browser_download_url)
@@ -217,19 +202,6 @@ export async function checkForUpdatesUnified(
 ): Promise<UpdateStateSnapshot> {
   const base = createInitialUpdateState(currentVersion);
   try {
-    // On Windows Desktop, trigger official electron-updater check alongside GitHub release metadata lookup
-    if (platform === 'windows' && typeof window !== 'undefined' && window.formaDesktop) {
-      const desktopRes = await window.formaDesktop.updaterCheck(owner, repo);
-      if (!desktopRes.ok && desktopRes.error) {
-        return {
-          ...base,
-          status: 'update_failed',
-          errorMessage: desktopRes.error,
-          lastCheckedAt: new Date().toISOString(),
-        };
-      }
-    }
-
     const latest = await fetchLatestGitHubRelease(owner, repo, platform);
     if (!latest) {
       return {
@@ -240,7 +212,6 @@ export async function checkForUpdatesUnified(
       };
     }
 
-    // Never downgrade automatically
     if (!isNewerVersion(latest.version, currentVersion)) {
       return {
         ...base,
@@ -250,14 +221,13 @@ export async function checkForUpdatesUnified(
       };
     }
 
-    // Verify complete cross-platform release requirements for stable auto-updates
-    if (platform !== 'web' && (!latest.assetDownloadUrl || !latest.expectedSha256)) {
+    if (platform === 'android' && (!latest.assetDownloadUrl || !latest.expectedSha256)) {
       return {
         ...base,
         status: 'update_failed',
         latestRelease: latest,
         errorMessage:
-          'Release is missing a verified installer asset or SHA-256 checksum manifest. Update aborted to preserve your installed version.',
+          'Release is missing a verified Android APK asset or SHA-256 checksum manifest. Update aborted to preserve your installed version.',
         lastCheckedAt: new Date().toISOString(),
       };
     }
@@ -287,7 +257,7 @@ export async function downloadVerifiedUpdate(
     return {
       ...snapshot,
       status: 'update_failed',
-      errorMessage: 'No downloadable release asset found for this platform.',
+      errorMessage: 'No downloadable Android APK asset found in this release.',
     };
   }
 
@@ -299,24 +269,6 @@ export async function downloadVerifiedUpdate(
     };
   }
 
-  // Windows Electron updater downloads & verifies signed/blockmap/sha512 installer cleanly in main process
-  if (platform === 'windows' && typeof window !== 'undefined' && window.formaDesktop) {
-    const res = await window.formaDesktop.updaterDownload();
-    if (!res.ok) {
-      return {
-        ...snapshot,
-        status: 'update_failed',
-        errorMessage: res.error || 'Windows update download failed.',
-      };
-    }
-    return {
-      ...snapshot,
-      status: 'download_completed',
-      downloadProgress: 100,
-    };
-  }
-
-  // Android native Capacitor ApkUpdater: download to app-private directory, verify SHA-256 + signing certificate
   if (platform === 'android' && Capacitor.isNativePlatform()) {
     if (!release.expectedSha256) {
       return {
@@ -360,11 +312,11 @@ export async function downloadVerifiedUpdate(
     }
   }
 
-  // Web Studio: open verified GitHub Releases page safely
   return {
     ...snapshot,
     status: 'download_completed',
     downloadProgress: 100,
+    errorMessage: null,
   };
 }
 
@@ -372,18 +324,6 @@ export async function installVerifiedUpdate(
   snapshot: UpdateStateSnapshot,
   platform: AppPlatformKind
 ): Promise<UpdateStateSnapshot> {
-  if (platform === 'windows' && typeof window !== 'undefined' && window.formaDesktop) {
-    const res = await window.formaDesktop.updaterInstallAndRestart();
-    if (!res.ok) {
-      return {
-        ...snapshot,
-        status: 'update_failed',
-        errorMessage: res.error || 'Failed to launch Windows installer.',
-      };
-    }
-    return snapshot;
-  }
-
   if (platform === 'android' && Capacitor.isNativePlatform()) {
     try {
       const perm = await ApkUpdater.canRequestPackageInstalls();
@@ -420,8 +360,9 @@ export async function installVerifiedUpdate(
     }
   }
 
-  if (snapshot.latestRelease?.htmlUrl) {
-    window.open(snapshot.latestRelease.htmlUrl, '_blank', 'noopener,noreferrer');
-  }
-  return snapshot;
+  return {
+    ...snapshot,
+    status: 'installation_required',
+    errorMessage: 'Open the GitHub Release link below on an Android device to install the signed APK.',
+  };
 }

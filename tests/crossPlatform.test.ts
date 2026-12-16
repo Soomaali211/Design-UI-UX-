@@ -13,6 +13,14 @@ import { analyzeCodeProject } from '../src/utils/codeAnalyzer';
 import { runClientBrowserBundler } from '../src/utils/clientCodeBundler';
 import { bundleCodeProject } from '../server/codeRuntime';
 import { CodeFileEntry } from '../src/types/studio';
+import { validateProjectDesign } from '../src/utils/designValidator';
+import { createDefaultProject, createStarterProject } from '../src/utils/defaults';
+import {
+  generateAppJs,
+  generateProductionReactJsx,
+  generateRunnableCodeProjectFiles,
+  generateStylesheetCss,
+} from '../src/utils/codeGenerator';
 
 const ROOT = process.cwd();
 
@@ -149,4 +157,61 @@ test('Desktop/Server esbuild bundler compiles multi-file TypeScript/React projec
   const out = await bundleCodeProject(reactFiles, '/', {});
   assert.equal(out.ok, true);
   assert.match(out.html, /Compiled/);
+});
+
+test('Design validation catches broken structure/links and clears valid starter projects', () => {
+  const validProj = createDefaultProject();
+  const validReport = validateProjectDesign(validProj);
+  assert.equal(validReport.errorCount, 0);
+  assert.equal(validReport.scoreReady, true);
+
+  const brokenProj = createDefaultProject();
+  brokenProj.metadata.name = '   ';
+  brokenProj.pages.push({
+    ...brokenProj.pages[0],
+    id: 'page_dup',
+    name: 'Duplicate',
+    elements: [],
+  });
+  const brokenReport = validateProjectDesign(brokenProj);
+  assert.ok(brokenReport.errorCount >= 2);
+  assert.equal(brokenReport.scoreReady, false);
+  assert.ok(brokenReport.issues.some((i) => i.title.includes('Missing project name')));
+  assert.ok(brokenReport.issues.some((i) => i.title.includes('Duplicate route slug')));
+  assert.ok(brokenReport.issues.some((i) => i.title.includes('Empty screen')));
+});
+
+test('Starter templates (business_ops & custom) and multi-target design-to-code generation bundle cleanly', async () => {
+  const opsProj = createStarterProject({
+    template: 'business_ops',
+    selectedLayout: 'Compact Operations Console',
+  });
+  assert.equal(opsProj.pages.length, 2);
+  assert.ok(opsProj.pages[0].elements.length >= 3);
+
+  const customProj = createStarterProject({
+    template: 'custom',
+    selectedLayout: 'Single Focus Canvas',
+    startingPoint: 'template',
+  });
+  assert.equal(customProj.pages.length, 1);
+  assert.ok(customProj.pages[0].elements.length >= 3);
+
+  const css = generateStylesheetCss(opsProj);
+  const js = generateAppJs(opsProj);
+  const jsx = generateProductionReactJsx(opsProj);
+  assert.match(css, /\.app-shell/);
+  assert.match(js, /window\.showPage/);
+  assert.match(jsx, /export default function App/);
+
+  const htmlBundleFiles = generateRunnableCodeProjectFiles(opsProj, 'html');
+  const htmlAnalysis = analyzeCodeProject(htmlBundleFiles);
+  const offlineHtmlRes = runClientBrowserBundler(htmlBundleFiles, htmlAnalysis, '/', 'web');
+  assert.equal(offlineHtmlRes.ok, true);
+  assert.match(offlineHtmlRes.html, /page-view/);
+
+  const reactBundleFiles = generateRunnableCodeProjectFiles(opsProj, 'react');
+  const serverReactRes = await bundleCodeProject(reactBundleFiles, '/', {});
+  assert.equal(serverReactRes.ok, true);
+  assert.match(serverReactRes.html, /<script type="module">/);
 });

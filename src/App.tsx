@@ -8,8 +8,6 @@ import { ApprovalHandoffView } from './components/ApprovalHandoffView';
 import { NewProjectHubView } from './components/NewProjectHubView';
 import { SettingsModal, SettingsModalTab } from './components/SettingsModal';
 import { VisualCanvasEditor } from './components/VisualCanvasEditor';
-import { CodeStudioWorkspace } from './components/code/CodeStudioWorkspace';
-import { GisCanvasWorkspace } from './components/gis/GisCanvasWorkspace';
 import {
   AppSettingsConfig,
   ProjectState,
@@ -26,6 +24,7 @@ import {
   loadAppSettings,
   loadProjectPersistent,
   renameProjectPersistent,
+  runStorageMigrationAudit,
   saveAppSettings,
   saveProjectPersistent,
 } from './utils/projectStorage';
@@ -69,12 +68,22 @@ export default function App() {
   );
   const [saveFlash, setSaveFlash] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [migrationPendingCount, setMigrationPendingCount] = useState(0);
   const hydratedRef = useRef(false);
+  const backContextRef = useRef({
+    handoffOpen,
+    settingsOpen,
+    aiDrawerOpen,
+    previewMode: workspace.previewMode,
+    bottomFullscreen: workspace.bottomFullscreen,
+    bottomOpen: workspace.bottomOpen,
+    rightOpen: workspace.rightOpen,
+    leftOpen: workspace.leftOpen,
+    screen,
+  });
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
-  const isCodeProject = project.metadata.applicationType === 'code' || Boolean(project.codeProject);
-  const isGisProject = project.metadata.applicationType === 'gis' || Boolean(project.gis);
 
   // Undo/redo, page changes, and deleting the active selection clear selectedIds.
   // Do not leave the Inspector pointing at a non-existent selected element.
@@ -89,6 +98,49 @@ export default function App() {
     }
   }, [history.selectedIds.length, workspace.selectionTarget]);
 
+  // Track Android soft keyboard height via visualViewport CSS variable.
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const updateOffset = () => {
+      const offset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
+    };
+    updateOffset();
+    vv.addEventListener('resize', updateOffset);
+    vv.addEventListener('scroll', updateOffset);
+    return () => {
+      vv.removeEventListener('resize', updateOffset);
+      vv.removeEventListener('scroll', updateOffset);
+      document.documentElement.style.setProperty('--keyboard-offset', '0px');
+    };
+  }, []);
+
+  // Keep latest navigation overlay state in a ref so the Android backButton listener mounts once.
+  useEffect(() => {
+    backContextRef.current = {
+      handoffOpen,
+      settingsOpen,
+      aiDrawerOpen,
+      previewMode: workspace.previewMode,
+      bottomFullscreen: workspace.bottomFullscreen,
+      bottomOpen: workspace.bottomOpen,
+      rightOpen: workspace.rightOpen,
+      leftOpen: workspace.leftOpen,
+      screen,
+    };
+  }, [
+    handoffOpen,
+    settingsOpen,
+    aiDrawerOpen,
+    workspace.previewMode,
+    workspace.bottomFullscreen,
+    workspace.bottomOpen,
+    workspace.rightOpen,
+    workspace.leftOpen,
+    screen,
+  ]);
+
   // Handle the Android system Back button as a layered workspace navigation command.
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -97,17 +149,7 @@ export default function App() {
     let removeListener: (() => void) | undefined;
 
     void CapacitorApp.addListener('backButton', () => {
-      const action = resolveAndroidBackAction({
-        handoffOpen,
-        settingsOpen,
-        aiDrawerOpen,
-        previewMode: workspace.previewMode,
-        bottomFullscreen: workspace.bottomFullscreen,
-        bottomOpen: workspace.bottomOpen,
-        rightOpen: workspace.rightOpen,
-        leftOpen: workspace.leftOpen,
-        screen,
-      });
+      const action = resolveAndroidBackAction(backContextRef.current);
 
       switch (action) {
         case 'close_handoff':
@@ -148,29 +190,32 @@ export default function App() {
         removeListener = () => { void listener.remove(); };
       }
     }).catch(() => {
-      // Keep the web workspace usable if the native Back listener is unavailable.
+      // Keep the workspace usable if the native Back listener is unavailable.
     });
 
     return () => {
       cancelled = true;
       removeListener?.();
     };
-  }, [
-    handoffOpen,
-    settingsOpen,
-    aiDrawerOpen,
-    workspace.previewMode,
-    workspace.bottomFullscreen,
-    workspace.bottomOpen,
-    workspace.rightOpen,
-    workspace.leftOpen,
-    screen,
-  ]);
+  }, []);
+
+  const refreshMigrationCount = useCallback(async () => {
+    try {
+      const res = await runStorageMigrationAudit();
+      setMigrationPendingCount(res.audit.needsReviewCount);
+    } catch {
+      // Keep previous count if storage scan is temporarily unavailable.
+    }
+  }, []);
 
   const refreshSavedProjects = useCallback(async () => {
     const list = await listProjectsPersistent();
     setSavedProjects(list);
   }, []);
+
+  const refreshProjectsAndAudit = useCallback(async () => {
+    await Promise.all([refreshSavedProjects(), refreshMigrationCount()]);
+  }, [refreshSavedProjects, refreshMigrationCount]);
 
   // Hydrate persistent native/IndexedDB project catalog & app settings on startup
   useEffect(() => {
@@ -197,6 +242,9 @@ export default function App() {
         if (!cancelled) await refreshSavedProjects();
       }
       hydratedRef.current = true;
+      if (!cancelled) {
+        void refreshMigrationCount();
+      }
 
       if (loadedSettings.autoCheckUpdates) {
         const plat = detectRuntimePlatform();
@@ -217,7 +265,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-persist active project across local cache, IndexedDB, Electron %APPDATA%, and Android Data dir
+  // Auto-persist active project across local cache, IndexedDB, and Android App Data dir
   useEffect(() => {
     if (!hydratedRef.current) return;
     void saveProjectPersistent(project)
@@ -313,18 +361,24 @@ export default function App() {
 
   const handleDeleteSavedProject = async (id: string) => {
     await deleteProjectPersistent(id);
-    await refreshSavedProjects();
+    await refreshProjectsAndAudit();
   };
 
   const handleImportCrossPlatformBundle = async (loaded: ProjectState) => {
     await saveProjectPersistent(loaded);
     dispatch({ type: 'LOAD_PROJECT', project: loaded });
-    await refreshSavedProjects();
+    setWorkspace((prev) => ({
+      ...prev,
+      previewMode: 'canvas',
+      bottomFullscreen: 'none',
+      selectionTarget: 'canvas',
+    }));
+    await refreshProjectsAndAudit();
     setScreen('canvas');
   };
 
   return (
-    <div className="app-viewport flex flex-col overflow-hidden bg-slate-100 text-slate-900">
+    <div className="app-viewport flex flex-col overflow-hidden bg-[#E5E7EB] text-slate-900">
       <main className="flex-1 min-h-0 overflow-hidden relative">
         {saveError && (
           <div
@@ -351,38 +405,10 @@ export default function App() {
             onOpenExistingProject={handleOpenExistingProject}
             onResumeCurrentCanvas={() => setScreen('canvas')}
             onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onDuplicateSavedProject={(id) => void handleDuplicateSavedProject(id)}
             onOpenSettings={handleOpenSettings}
             onImportCrossPlatformBundle={handleImportCrossPlatformBundle}
-          />
-        ) : isCodeProject && project.codeProject ? (
-          <CodeStudioWorkspace
-            project={project}
-            savedProjects={savedProjects}
-            canUndo={history.past.length > 0}
-            canRedo={history.future.length > 0}
-            saveFlash={saveFlash}
-            dispatch={dispatch}
-            onSaveProject={handleManualSave}
-            onOpenNewProjectHub={() => setScreen('new_project')}
-            onLoadProject={handleOpenExistingProject}
-            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
-            onOpenHandoff={() => setHandoffOpen(true)}
-            onOpenSettings={() => handleOpenSettings('application')}
-          />
-        ) : isGisProject && project.gis ? (
-          <GisCanvasWorkspace
-            project={project}
-            savedProjects={savedProjects}
-            canUndo={history.past.length > 0}
-            canRedo={history.future.length > 0}
-            saveFlash={saveFlash}
-            dispatch={dispatch}
-            onSaveProject={handleManualSave}
-            onOpenNewProjectHub={() => setScreen('new_project')}
-            onLoadProject={handleOpenExistingProject}
-            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
-            onOpenHandoff={() => setHandoffOpen(true)}
-            onOpenSettings={() => handleOpenSettings('application')}
+            migrationPendingCount={migrationPendingCount}
           />
         ) : (
           <VisualCanvasEditor
@@ -412,20 +438,21 @@ export default function App() {
         {/* Validate & Code Handoff Overlay Modal */}
         {handoffOpen && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex flex-col">
-            <div className="h-12 px-4 bg-slate-950 text-white border-b border-slate-800 flex items-center justify-between shrink-0">
+            <div className="min-h-[48px] px-4 bg-[#181A1F] text-white border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
               <span className="font-display font-bold text-sm truncate">
                 Validate &amp; Development Handoff · {project.metadata.name}
               </span>
               <button
+                data-touch-target
                 type="button"
                 onClick={() => setHandoffOpen(false)}
-                className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="min-h-[36px] px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Return to Canvas</span>
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-hidden bg-slate-100">
+            <div className="flex-1 min-h-0 overflow-hidden bg-[#F1F3F5]">
               <ApprovalHandoffView
                 project={project}
                 onUpdateApproval={(patch) => dispatch({ type: 'UPDATE_APPROVAL', patch })}
@@ -433,21 +460,28 @@ export default function App() {
                   void handleImportCrossPlatformBundle(loaded);
                   setHandoffOpen(false);
                 }}
+                onInspectOnCanvas={(pageId, elementId) => {
+                  dispatch({ type: 'SET_ACTIVE_PAGE', pageId });
+                  if (elementId) {
+                    dispatch({ type: 'SELECT_ELEMENTS', ids: [elementId] });
+                  } else {
+                    dispatch({ type: 'CLEAR_SELECTION' });
+                  }
+                  setHandoffOpen(false);
+                }}
               />
             </div>
           </div>
         )}
 
-        {!isCodeProject && !isGisProject && (
-          <AiDesignAssistantDrawer
-            open={aiDrawerOpen}
-            onClose={() => setAiDrawerOpen(false)}
-            project={project}
-            activePage={activePage}
-            selectedIds={history.selectedIds}
-            onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
-          />
-        )}
+        <AiDesignAssistantDrawer
+          open={aiDrawerOpen}
+          onClose={() => setAiDrawerOpen(false)}
+          project={project}
+          activePage={activePage}
+          selectedIds={history.selectedIds}
+          onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
+        />
 
         <SettingsModal
           open={settingsOpen}
@@ -463,6 +497,7 @@ export default function App() {
           onDuplicateProject={handleDuplicateSavedProject}
           onDeleteProject={handleDeleteSavedProject}
           onImportProjectState={handleImportCrossPlatformBundle}
+          onRefreshProjects={refreshProjectsAndAudit}
           onClose={() => setSettingsOpen(false)}
         />
       </main>

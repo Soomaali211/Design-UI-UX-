@@ -16,6 +16,8 @@ export function getDefaultWorkspaceState(viewportWidth = 1280): WorkspaceState {
     bottomHeight: 192,
     bottomTab: 'pages',
     bottomFullscreen: 'none',
+    panelOrder: 'standard',
+    bottomDockPosition: 'bottom',
     activeTool: 'select',
     canvasMode: 'design',
     previewMode: 'canvas',

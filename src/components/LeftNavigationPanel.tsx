@@ -1,131 +1,115 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignStartHorizontal,
-  AlignStartVertical,
   ArrowDown,
   ArrowUp,
-  BookmarkPlus,
+  Box,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Component,
-  CopyPlus,
+  Copy,
   Eye,
   EyeOff,
-  FileCode2,
   FileText,
-  FolderKanban,
-  GitBranch,
-  Group,
+  FolderInput,
+  FolderOutput,
+  Home,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
   LayoutTemplate,
   Lock,
-  Maximize2,
-  Moon,
-  MousePointer2,
+  MoreVertical,
   Palette,
-  PanelLeftClose,
+  Pencil,
   Plus,
   Search,
   Settings,
-  Sun,
+  ShieldCheck,
+  Square,
   Trash2,
-  Ungroup,
   Unlock,
+  Upload,
   X,
 } from 'lucide-react';
 import {
   BaseDesignSystem,
   CanvasElement,
+  ComponentPaletteCategory,
+  DesignSystemConfig,
+  ElementType,
   FontFamilyOption,
   LeftNavSection,
   ProjectState,
-  ResponsiveStrategy,
-  ScreenOrientation,
+  ShadowLevel,
   SitemapPage,
-  TargetPlatform,
   VisualStyleId,
   WorkspaceState,
 } from '../types/studio';
-import { DESIGN_SYSTEM_PRESETS, ELEMENT_PALETTE } from '../utils/defaults';
-import { StudioAction } from '../utils/studioReducer';
-import { PanelPresentation } from '../utils/workspaceLayout';
+import {
+  DESIGN_SYSTEM_PRESETS,
+  ELEMENT_PALETTE,
+  SECTION_LIBRARY,
+} from '../utils/defaults';
+import { buildLayerTree, isContainerElementType, LayerTreeNode } from '../utils/layoutRules';
 import { bindCancelablePointerSession } from '../utils/pointerSession';
-import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
-import { HelpHint } from './HelpHint';
+import { CURATED_MEDIA_ASSETS } from '../utils/studioAssets';
+import { PanelPresentation } from '../utils/workspaceLayout';
+import { ColorTokenField } from './ColorTokenField';
 
-interface LeftNavigationPanelProps {
-  presentation: PanelPresentation;
+export interface LeftNavigationPanelProps {
   project: ProjectState;
   activePage: SitemapPage;
-  selectedElements: CanvasElement[];
+  selectedIds: string[];
   workspace: WorkspaceState;
-  dispatch: React.Dispatch<StudioAction>;
+  presentation: PanelPresentation;
+  viewportWidth?: number;
   onUpdateWorkspace: (patch: Partial<WorkspaceState>) => void;
+  onSelectPage: (pageId: string) => void;
+  onAddPage: () => void;
+  onSelectElements: (ids: string[], append?: boolean) => void;
+  onAddElement: (type: ElementType, parentId?: string | null, overrides?: Partial<CanvasElement>) => void;
+  onInsertSectionBlock: (sectionId: string) => void;
+  onInsertReusableComponent: (componentId: string) => void;
+  onDeleteReusableComponent: (componentId: string) => void;
+  onSaveReusableComponent: (elementId: string, name: string, category: string) => void;
+  onApplyWireframeTemplate: (templateId: string) => void;
+  onUpdateElement: (id: string, updater: (el: CanvasElement) => CanvasElement) => void;
+  onReparentElement: (elementId: string, newParentId: string | null) => void;
+  onLayerOrder: (id: string, direction: 'front' | 'back' | 'forward' | 'backward') => void;
+  onDuplicateElement: (id: string) => void;
+  onDeleteElement: (id: string) => void;
+  onSetDesignSystem: (baseSystem: BaseDesignSystem) => void;
+  onUpdateDesignSystem: (patch: Partial<DesignSystemConfig>) => void;
+  onToggleSavedColor: (hex: string) => void;
+  onRecordRecentColor: (hex: string) => void;
+  onUpdateMetadata: (patch: Partial<ProjectState['metadata']>) => void;
   onOpenHandoff: () => void;
+  onOpenSettings: () => void;
+  onClose?: () => void;
 }
 
-const NAV_ITEMS: {
-  id: LeftNavSection;
-  label: string;
-  desc: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'select', label: 'Select', desc: 'Align, group & edit tools', icon: MousePointer2 },
-  { id: 'layers', label: 'Layers', desc: 'Element order & locks', icon: Layers },
-  { id: 'components', label: 'Components', desc: 'Blocks & reusable library', icon: Component },
-  { id: 'assets', label: 'Assets', desc: 'Media frames & swatches', icon: ImageIcon },
-  { id: 'templates', label: 'Templates', desc: 'Layouts & screen size', icon: LayoutTemplate },
-  { id: 'pages', label: 'Pages', desc: 'Screens & navigation', icon: FileText },
-  { id: 'user_flow', label: 'User Flow', desc: 'Page journey links', icon: GitBranch },
-  { id: 'wireframes', label: 'Wireframes', desc: 'Structural skeleton', icon: LayoutGrid },
-  { id: 'design_system', label: 'Design System', desc: 'Colors, fonts & tokens', icon: Palette },
-  { id: 'settings', label: 'Project Settings', desc: 'Brief, platform & export', icon: Settings },
+const PALETTE_CATEGORIES: ComponentPaletteCategory[] = [
+  'Basic',
+  'Layout',
+  'Navigation',
+  'Content',
+  'Forms',
+  'Interactive',
+  'Data Visualization',
 ];
 
-const CURATED_MEDIA_ASSETS = [
-  {
-    id: 'asset_analytics',
-    title: 'Product Analytics Banner',
-    subtitle: 'Dashboard Illustration',
-    url: 'data:image/svg+xml;utf8,' +
-      encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E3A8A"/><stop offset="100%" stop-color="#0D9488"/></linearGradient></defs><rect width="800" height="450" fill="url(#g1)"/><rect x="60" y="70" width="680" height="310" rx="18" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.28)"/><rect x="100" y="120" width="190" height="80" rx="12" fill="rgba(255,255,255,0.2)"/><rect x="310" y="120" width="190" height="80" rx="12" fill="rgba(255,255,255,0.2)"/><rect x="520" y="120" width="180" height="80" rx="12" fill="rgba(255,255,255,0.2)"/><path d="M100 330 L210 270 L320 295 L440 230 L560 250 L690 190" fill="none" stroke="#93C5FD" stroke-width="8" stroke-linecap="round"/></svg>`
-      ),
-  },
-  {
-    id: 'asset_editorial',
-    title: 'Editorial Gradient Studio',
-    subtitle: 'Hero Showcase Artwork',
-    url: 'data:image/svg+xml;utf8,' +
-      encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312E81"/><stop offset="55%" stop-color="#6D28D9"/><stop offset="100%" stop-color="#EC4899"/></linearGradient></defs><rect width="800" height="450" fill="url(#g2)"/><circle cx="620" cy="140" r="140" fill="rgba(255,255,255,0.14)"/><circle cx="220" cy="340" r="120" fill="rgba(255,255,255,0.1)"/><rect x="110" y="140" width="380" height="170" rx="20" fill="rgba(15,23,42,0.45)" stroke="rgba(255,255,255,0.35)"/></svg>`
-      ),
-  },
-  {
-    id: 'asset_commerce',
-    title: 'Minimal Product Stage',
-    subtitle: 'Storefront Display',
-    url: 'data:image/svg+xml;utf8,' +
-      encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><defs><linearGradient id="g3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#0F766E"/></linearGradient></defs><rect width="800" height="450" fill="url(#g3)"/><rect x="240" y="75" width="320" height="300" rx="28" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.3)"/><circle cx="400" cy="225" r="78" fill="rgba(255,255,255,0.22)"/></svg>`
-      ),
-  },
-];
-
-const VISUAL_STYLE_LIST: { id: VisualStyleId; label: string }[] = [
-  { id: 'minimalism', label: 'Minimalism' },
-  { id: 'glassmorphism', label: 'Glass' },
-  { id: 'neumorphism', label: 'Soft UI' },
+const VISUAL_STYLES: { id: VisualStyleId; label: string }[] = [
+  { id: 'minimalism', label: 'Minimal' },
   { id: 'flat', label: 'Flat' },
+  { id: 'glassmorphism', label: 'Glass' },
   { id: 'bento', label: 'Bento' },
+  { id: 'neumorphism', label: 'Soft UI' },
+  { id: 'skeuomorphism', label: 'Tactile' },
   { id: 'dark_ui', label: 'Dark UI' },
 ];
 
-const FONT_LIST: FontFamilyOption[] = [
+const FONT_OPTIONS: FontFamilyOption[] = [
   'Plus Jakarta Sans',
   'Inter',
   'Roboto',
@@ -134,612 +118,847 @@ const FONT_LIST: FontFamilyOption[] = [
   'System UI',
 ];
 
+const TEMPLATE_ITEMS = [
+  { id: 'saas_landing', label: 'SaaS Landing', desc: 'Header, Hero, Grid, Pricing, Footer' },
+  { id: 'dashboard', label: 'Analytics Dashboard', desc: 'Topbar, Sidebar, KPIs, Chart, Table' },
+  { id: 'admin_dashboard', label: 'Admin Console', desc: 'Sidebar shell, stats, search, table' },
+  { id: 'business_ops', label: 'Operations Hub', desc: 'Header, overview metrics, records' },
+  { id: 'gis_map_ui', label: 'GIS & Map Interface UI', desc: 'Vector map mockup, layers, KPIs, table' },
+  { id: 'storefront', label: 'Storefront', desc: 'Navbar, promo hero, product grid' },
+  { id: 'blank', label: 'Blank Canvas', desc: 'Start with an empty artboard' },
+];
+
+type PrimaryTab = 'layers' | 'assets' | 'design';
+type AssetsSubTab = 'components' | 'sections' | 'saved' | 'templates' | 'media';
+
+function sectionToPrimaryTab(section: LeftNavSection): PrimaryTab {
+  if (section === 'components' || section === 'assets' || section === 'templates') return 'assets';
+  if (section === 'design_system' || section === 'settings') return 'design';
+  return 'layers';
+}
+
 export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
-  presentation,
   project,
   activePage,
-  selectedElements,
+  selectedIds,
   workspace,
-  dispatch,
+  presentation,
+  viewportWidth = 1280,
   onUpdateWorkspace,
+  onSelectPage,
+  onAddPage,
+  onSelectElements,
+  onAddElement,
+  onInsertSectionBlock,
+  onInsertReusableComponent,
+  onDeleteReusableComponent,
+  onSaveReusableComponent,
+  onApplyWireframeTemplate,
+  onUpdateElement,
+  onReparentElement,
+  onLayerOrder,
+  onDuplicateElement,
+  onDeleteElement,
+  onSetDesignSystem,
+  onUpdateDesignSystem,
+  onToggleSavedColor,
+  onRecordRecentColor,
+  onUpdateMetadata,
   onOpenHandoff,
+  onOpenSettings,
+  onClose,
 }) => {
-  const [componentSearch, setComponentSearch] = useState('');
-  const [showSaveComp, setShowSaveComp] = useState(false);
-  const [saveCompName, setSaveCompName] = useState('');
-  const [compNameError, setCompNameError] = useState<string | null>(null);
-  const [newPageName, setNewPageName] = useState('');
+  const [pagesExpanded, setPagesExpanded] = useState(true);
+  const [layerQuery, setLayerQuery] = useState('');
+  const [layerFilter, setLayerFilter] = useState<'all' | 'visible' | 'locked' | 'containers'>('all');
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [menuLayerId, setMenuLayerId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [nestPickerId, setNestPickerId] = useState<string | null>(null);
 
-  const selectedIds = selectedElements.map((el) => el.id);
-  const sortedLayers = [...activePage.elements].sort((a, b) => b.zIndex - a.zIndex);
-  const orientation = project.metadata.orientation || 'landscape';
+  const [assetsSub, setAssetsSub] = useState<AssetsSubTab>(
+    workspace.leftSection === 'assets'
+      ? 'media'
+      : workspace.leftSection === 'templates'
+      ? 'templates'
+      : 'components'
+  );
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [openCategories, setOpenCategories] = useState<Set<ComponentPaletteCategory>>(
+    () => new Set(['Basic', 'Layout', 'Content'])
+  );
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleNavClick = (section: LeftNavSection) => {
-    if (!workspace.leftOpen) {
-      onUpdateWorkspace({
-        leftOpen: true,
-        leftSection: section,
-        isFullscreenCanvas: false,
-      });
-    } else if (workspace.leftSection === section) {
-      onUpdateWorkspace({ leftOpen: false });
-    } else {
-      onUpdateWorkspace({ leftSection: section });
-    }
+  const primaryTab = sectionToPrimaryTab(workspace.leftSection);
+  const isSheet = presentation === 'sheet';
+  const isOverlay = presentation === 'overlay';
+
+  const closePanel = () => {
+    if (onClose) onClose();
+    else onUpdateWorkspace({ leftOpen: false });
   };
 
-  const startResizeLeft = (e: React.PointerEvent) => {
+  const singleSelectedElement = useMemo(() => {
+    if (selectedIds.length !== 1) return null;
+    return activePage.elements.find((e) => e.id === selectedIds[0]) || null;
+  }, [activePage.elements, selectedIds]);
+
+  const activeInsertParentId =
+    singleSelectedElement && isContainerElementType(singleSelectedElement.type)
+      ? singleSelectedElement.id
+      : null;
+
+  const layerTree = useMemo(() => buildLayerTree(activePage.elements), [activePage.elements]);
+
+  const containers = useMemo(
+    () => activePage.elements.filter((el) => isContainerElementType(el.type)),
+    [activePage.elements]
+  );
+
+  const orderedPages = useMemo(
+    () => [...project.pages].sort((a, b) => a.order - b.order),
+    [project.pages]
+  );
+
+  const filteredPalette = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    if (!q) return ELEMENT_PALETTE;
+    return ELEMENT_PALETTE.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.type.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+    );
+  }, [paletteQuery]);
+
+  // Never occupy permanent horizontal space on phones or tablets when closed.
+  if (!workspace.leftOpen) {
+    if (isSheet || isOverlay) return null;
+    return (
+      <aside className="w-11 bg-[#181A1F] border-r border-[#2D313B] flex flex-col items-center py-2 gap-1.5 shrink-0">
+        {(
+          [
+            { id: 'layers', label: 'Layers & Pages', icon: Layers },
+            { id: 'components', label: 'Assets & Components', icon: LayoutGrid },
+            { id: 'design_system', label: 'Design System', icon: Palette },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = primaryTab === sectionToPrimaryTab(item.id);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onUpdateWorkspace({ leftOpen: true, leftSection: item.id })}
+              title={item.label}
+              aria-label={item.label}
+              className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                active ? 'bg-[#2563EB] text-white' : 'text-slate-400 hover:bg-[#252932] hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+            </button>
+          );
+        })}
+      </aside>
+    );
+  }
+
+  const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
-    const origWidth = workspace.leftWidth;
-
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.max(216, Math.min(380, origWidth + (ev.clientX - startX)));
-      onUpdateWorkspace({ leftWidth: next });
-    };
-    bindCancelablePointerSession(window, onMove, () => onUpdateWorkspace({ leftWidth: origWidth }));
+    const startW = workspace.leftWidth;
+    const maxW = Math.min(380, Math.max(240, viewportWidth - 120));
+    bindCancelablePointerSession(
+      window,
+      (ev) => {
+        const next = Math.max(228, Math.min(maxW, Math.round(startW + (ev.clientX - startX))));
+        onUpdateWorkspace({ leftWidth: next });
+      },
+      () => onUpdateWorkspace({ leftWidth: startW })
+    );
   };
 
-  return (
-    <div className="flex shrink-0 h-full relative z-30">
-      {/* Primary Icon Rail (Compact 48px when collapsed, or labeled rail when expanded on desktop) */}
-      <nav
-        aria-label="Workspace Navigation"
-        className={`bg-slate-900 text-slate-300 border-r border-slate-800 flex flex-col justify-between py-2 shrink-0 transition-all ${
-          workspace.leftOpen ? 'w-12 sm:w-[138px]' : 'w-12'
-        }`}
-      >
-        <div className="space-y-0.5 px-1.5 overflow-y-auto studio-scroll">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = workspace.leftOpen && workspace.leftSection === item.id;
-            return (
-              <button data-touch-target
-                key={item.id}
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const matchesFilter = (el: CanvasElement): boolean => {
+    const q = layerQuery.trim().toLowerCase();
+    if (q && !el.name.toLowerCase().includes(q) && !el.type.toLowerCase().includes(q)) return false;
+    if (layerFilter === 'visible' && !el.visible) return false;
+    if (layerFilter === 'locked' && !el.locked) return false;
+    if (layerFilter === 'containers' && !isContainerElementType(el.type)) return false;
+    return true;
+  };
+
+  const nodeMatchesOrHasMatch = (node: LayerTreeNode): boolean =>
+    matchesFilter(node.element) || node.children.some(nodeMatchesOrHasMatch);
+
+  const renderLayerNode = (node: LayerTreeNode): React.ReactNode => {
+    if (!nodeMatchesOrHasMatch(node)) return null;
+    const el = node.element;
+    const isSelected = selectedIds.includes(el.id);
+    const hasKids = node.children.length > 0;
+    const isContainer = isContainerElementType(el.type);
+    const isCollapsed = collapsedIds.has(el.id);
+    const isRenaming = renamingId === el.id;
+    const isMenuOpen = menuLayerId === el.id;
+    const isNesting = nestPickerId === el.id;
+    const indentPx = Math.min(56, node.depth * 14);
+
+    return (
+      <div key={el.id}>
+        <div
+          draggable={!isSheet && !el.locked && !isRenaming}
+          onDragStart={(e) => {
+            e.dataTransfer.setData('application/x-forma-layer-id', el.id);
+            e.dataTransfer.effectAllowed = 'move';
+          }}
+          onDragOver={(e) => {
+            if (isContainer && e.dataTransfer.types.includes('application/x-forma-layer-id')) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            const draggedId = e.dataTransfer.getData('application/x-forma-layer-id');
+            if (draggedId && draggedId !== el.id && isContainer) {
+              e.preventDefault();
+              e.stopPropagation();
+              onReparentElement(draggedId, el.id);
+            }
+          }}
+          className={`group flex items-center gap-1 pr-1 min-h-[38px] rounded-lg border transition-colors ${
+            isSelected
+              ? 'bg-blue-50 border-blue-300 text-blue-950'
+              : 'border-transparent hover:bg-slate-100 text-slate-700'
+          } ${!el.visible ? 'opacity-50' : ''}`}
+          style={{ paddingLeft: 6 + indentPx }}
+        >
+          {hasKids ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleCollapse(el.id);
+              }}
+              aria-label={isCollapsed ? 'Expand layer' : 'Collapse layer'}
+              className="w-5 h-5 flex items-center justify-center text-slate-400 hover:text-slate-700 shrink-0 cursor-pointer"
+            >
+              {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          ) : (
+            <span className="w-5 h-5 flex items-center justify-center text-slate-400 shrink-0">
+              {isContainer ? <Box className="w-3 h-3" /> : el.sourceComponentId ? <Component className="w-3 h-3 text-purple-600" /> : <Square className="w-2.5 h-2.5" />}
+            </span>
+          )}
+
+          {isRenaming ? (
+            <div className="flex-1 flex items-center gap-1 min-w-0 py-0.5">
+              <input
+                type="text"
+                autoFocus
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && renameDraft.trim()) {
+                    onUpdateElement(el.id, (prev) => ({ ...prev, name: renameDraft.trim() }));
+                    setRenamingId(null);
+                  } else if (e.key === 'Escape') {
+                    setRenamingId(null);
+                  }
+                }}
+                onBlur={() => {
+                  if (renameDraft.trim()) {
+                    onUpdateElement(el.id, (prev) => ({ ...prev, name: renameDraft.trim() }));
+                  }
+                  setRenamingId(null);
+                }}
+                className="flex-1 min-w-0 px-1.5 py-0.5 text-xs bg-white border border-blue-500 rounded"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => onSelectElements([el.id], multiSelectMode || e.shiftKey)}
+              onDoubleClick={() => {
+                setRenamingId(el.id);
+                setRenameDraft(el.name);
+              }}
+              className="flex-1 min-w-0 py-1.5 text-left flex items-center gap-1.5 cursor-pointer"
+            >
+              {multiSelectMode && (
+                <span
+                  className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center shrink-0 ${
+                    isSelected ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  {isSelected && <span className="text-[9px] font-bold">✓</span>}
+                </span>
+              )}
+              <span className="text-xs font-medium truncate">{el.name}</span>
+            </button>
+          )}
+
+          {/* Compact status indicators when locked/hidden */}
+          {!isRenaming && (
+            <div className="flex items-center shrink-0">
+              {el.locked && <Lock className="w-3 h-3 text-amber-600 mr-1" />}
+              {!el.visible && <EyeOff className="w-3 h-3 text-slate-400 mr-1" />}
+              <button
                 type="button"
-                onClick={() => handleNavClick(item.id)}
-                title={`${item.label} — ${item.desc}`}
-                className={`w-full min-h-[44px] rounded-lg px-2 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setNestPickerId(null);
+                  setMenuLayerId(isMenuOpen ? null : el.id);
+                }}
+                aria-label={`Layer actions for ${el.name}`}
+                className="w-8 h-8 rounded-md hover:bg-slate-200/80 text-slate-500 flex items-center justify-center cursor-pointer"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Inline Layer Action Drawer (never overflows narrow panel) */}
+        {isMenuOpen && (
+          <div
+            className="mx-2 mb-1.5 p-2 rounded-lg border border-slate-200 bg-white shadow-sm space-y-1.5 text-[11px]"
+            style={{ marginLeft: 8 + indentPx }}
+          >
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setRenamingId(el.id);
+                  setRenameDraft(el.name);
+                  setMenuLayerId(null);
+                }}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                <Pencil className="w-3 h-3" /> Rename
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateElement(el.id, (prev) => ({ ...prev, visible: !prev.visible }));
+                  setMenuLayerId(null);
+                }}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                {el.visible ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {el.visible ? 'Hide' : 'Show'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateElement(el.id, (prev) => ({ ...prev, locked: !prev.locked }));
+                  setMenuLayerId(null);
+                }}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                {el.locked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                {el.locked ? 'Unlock' : 'Lock'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDuplicateElement(el.id);
+                  setMenuLayerId(null);
+                }}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                <Copy className="w-3 h-3" /> Duplicate
+              </button>
+              <button
+                type="button"
+                onClick={() => onLayerOrder(el.id, 'forward')}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                <ArrowUp className="w-3 h-3" /> Forward
+              </button>
+              <button
+                type="button"
+                onClick={() => onLayerOrder(el.id, 'backward')}
+                className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+              >
+                <ArrowDown className="w-3 h-3" /> Backward
+              </button>
+              {containers.some((c) => c.id !== el.id) && (
+                <button
+                  type="button"
+                  onClick={() => setNestPickerId(isNesting ? null : el.id)}
+                  className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+                >
+                  <FolderInput className="w-3 h-3" /> Nest in...
+                </button>
+              )}
+              {el.parentId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReparentElement(el.id, null);
+                    setMenuLayerId(null);
+                  }}
+                  className="h-8 px-2 rounded hover:bg-slate-100 flex items-center gap-1.5 text-slate-700 cursor-pointer"
+                >
+                  <FolderOutput className="w-3 h-3" /> To Root
+                </button>
+              )}
+              {!el.locked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteElement(el.id);
+                    setMenuLayerId(null);
+                  }}
+                  className="h-8 px-2 rounded hover:bg-rose-50 flex items-center gap-1.5 text-rose-600 col-span-2 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" /> Delete Layer
+                </button>
+              )}
+            </div>
+            {isNesting && (
+              <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                <div className="text-[10px] font-semibold text-slate-500">Choose container parent:</div>
+                {containers
+                  .filter((c) => c.id !== el.id)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        onReparentElement(el.id, c.id);
+                        setNestPickerId(null);
+                        setMenuLayerId(null);
+                      }}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-blue-50 text-slate-700 truncate cursor-pointer"
+                    >
+                      {c.name} ({c.type})
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {hasKids && !isCollapsed && <div>{node.children.map(renderLayerNode)}</div>}
+      </div>
+    );
+  };
+
+  const handleMediaUpload = (file?: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl) return;
+      onAddElement('image', activeInsertParentId, {
+        name: file.name.replace(/\.[^.]+$/, ''),
+        content: {
+          title: file.name.replace(/\.[^.]+$/, ''),
+          subtitle: 'Uploaded image',
+          imageUrl: dataUrl,
+        },
+        frame: { x: 24, y: 24, width: 420, height: 260 },
+      });
+      if (isSheet) closePanel();
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const toggleCategory = (cat: ComponentPaletteCategory) => {
+    setOpenCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  };
+
+  const panelBody = (
+    <div
+      className={
+        isSheet
+          ? 'bg-white text-slate-900 rounded-t-2xl border-t border-slate-300 shadow-2xl flex flex-col max-h-[78dvh] w-full safe-bottom-pad'
+          : isOverlay
+          ? 'bg-white text-slate-900 border-r border-slate-200 shadow-2xl flex flex-col h-full relative'
+          : 'bg-white text-slate-900 border-r border-slate-200 flex flex-col h-full shrink-0 relative'
+      }
+      style={!isSheet ? { width: Math.min(workspace.leftWidth, viewportWidth - 48) } : undefined}
+    >
+      {isSheet && (
+        <div className="pt-2 pb-1 flex justify-center shrink-0">
+          <div className="w-10 h-1 rounded-full bg-slate-300" />
+        </div>
+      )}
+
+      {/* Figma-style Primary 3-Tab Header */}
+      <div className="min-h-[44px] px-2 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 flex-1 min-w-0">
+          {(
+            [
+              { id: 'layers', section: 'layers' as LeftNavSection, label: 'Layers' },
+              { id: 'assets', section: 'components' as LeftNavSection, label: 'Assets' },
+              { id: 'design', section: 'design_system' as LeftNavSection, label: 'Design' },
+            ] as const
+          ).map((t) => {
+            const active = primaryTab === t.id;
+            return (
+              <button
+                data-touch-target
+                key={t.id}
+                type="button"
+                onClick={() => onUpdateWorkspace({ leftSection: t.section })}
+                className={`h-9 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  active ? 'text-slate-950 bg-slate-100' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0 mx-auto sm:mx-0" />
-                {workspace.leftOpen && (
-                  <span className="hidden sm:inline text-[11px] font-medium truncate">{item.label}</span>
-                )}
+                {t.label}
               </button>
             );
           })}
         </div>
-
-        <div className="px-1.5 pt-2 border-t border-slate-800 hidden sm:block">
-          <button data-touch-target
-            type="button"
-            onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
-            title={workspace.leftOpen ? 'Collapse navigation to icons' : 'Expand navigation'}
-            className="w-full min-h-[44px] min-w-[44px] rounded-lg px-2 py-2 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white flex items-center gap-2 cursor-pointer"
-          >
-            <PanelLeftClose className="w-3.5 h-3.5 shrink-0" />
-            {workspace.leftOpen && <span className="truncate">Collapse</span>}
-          </button>
-        </div>
-      </nav>
-
-      {/* Expandable + Resizable Contextual Drawer */}
-      {workspace.leftOpen && (
-        <aside
-          style={{
-            width: presentation === 'sheet'
-              ? Math.min(workspace.leftWidth, Math.max(280, window.innerWidth * 0.86))
-              : workspace.leftWidth,
-            ...(presentation !== 'docked'
-              ? { left: presentation === 'overlay' || window.innerWidth >= 640 ? 138 : 48 }
-              : {}),
-          }}
-          className={`bg-white border-r border-slate-200 flex flex-col shrink-0 ${
-            presentation === 'docked'
-              ? 'relative h-full shadow-none z-30'
-              : 'absolute top-0 bottom-0 h-full shadow-2xl z-50'
-          }`}
+        <button
+          data-touch-target
+          type="button"
+          onClick={closePanel}
+          aria-label="Close left panel"
+          className="h-8 w-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
         >
-          {/* Drawer Header */}
-          <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="font-display font-bold text-xs text-slate-900 truncate">
-                {NAV_ITEMS.find((i) => i.id === workspace.leftSection)?.label}
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Scrollable Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto studio-scroll">
+        {/* TAB 1: LAYERS & PAGES */}
+        {primaryTab === 'layers' && (
+          <div className="divide-y divide-slate-200">
+            {/* Collapsible Pages Section (Figma Desktop layout) */}
+            <div className="p-2.5">
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <button
+                  type="button"
+                  onClick={() => setPagesExpanded((v) => !v)}
+                  className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  {pagesExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  <span>Pages ({project.pages.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onAddPage}
+                  title="Add Page"
+                  aria-label="Add Page"
+                  className="h-7 w-7 rounded hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
-                {NAV_ITEMS.find((i) => i.id === workspace.leftSection)?.desc}
-              </div>
+              {pagesExpanded && (
+                <div className="space-y-0.5 max-h-36 overflow-y-auto studio-scroll">
+                  {orderedPages.map((pg) => {
+                    const isActive = pg.id === activePage.id;
+                    return (
+                      <button
+                        key={pg.id}
+                        type="button"
+                        onClick={() => onSelectPage(pg.id)}
+                        className={`w-full min-h-[32px] px-2 rounded-md text-xs flex items-center justify-between gap-2 text-left cursor-pointer ${
+                          isActive
+                            ? 'bg-blue-50 text-blue-800 font-semibold'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          {pg.isHome ? <Home className="w-3 h-3 shrink-0 text-blue-600" /> : <FileText className="w-3 h-3 shrink-0 opacity-50" />}
+                          <span className="truncate">{pg.name}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
+                          {pg.elements.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <button data-touch-target
-              type="button"
-              onClick={() => onUpdateWorkspace({ leftOpen: false })}
-              title="Close Left Panel"
-              className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
 
-          {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto studio-scroll p-3 space-y-3 text-xs">
-            {/* 1. SELECT SECTION */}
-            {workspace.leftSection === 'select' && (
-              <div className="space-y-3">
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                  <div className="font-semibold text-slate-800">
-                    {selectedElements.length === 0
-                      ? 'No Elements Selected'
-                      : selectedElements.length === 1
-                      ? selectedElements[0].name
-                      : `${selectedElements.length} Elements Selected`}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Hold Shift + Click to multi-select elements on the Canvas, or use quick actions below.
-                  </p>
+            {/* Layers Tree Section */}
+            <div className="p-2.5 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={layerQuery}
+                    onChange={(e) => setLayerQuery(e.target.value)}
+                    placeholder="Filter layers..."
+                    className="w-full h-8 pl-8 pr-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                  />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setMultiSelectMode((v) => !v)}
+                  title="Toggle touch multi-select"
+                  aria-label="Toggle multi-select"
+                  className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${
+                    multiSelectMode
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button data-touch-target
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'visible', label: 'Visible' },
+                    { id: 'locked', label: 'Locked' },
+                    { id: 'containers', label: 'Containers' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
                     type="button"
-                    onClick={() =>
-                      dispatch({
-                        type: 'SELECT_ELEMENTS',
-                        ids: activePage.elements.map((e) => e.id),
-                      })
+                    onClick={() => setLayerFilter(f.id)}
+                    className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                      layerFilter === f.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {layerTree.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No layers on this screen yet. Open <strong>Assets</strong> to add components.
+                </div>
+              ) : (
+                <div
+                  className="space-y-0.5"
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('application/x-forma-layer-id')) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const draggedId = e.dataTransfer.getData('application/x-forma-layer-id');
+                    if (draggedId) {
+                      e.preventDefault();
+                      onReparentElement(draggedId, null);
                     }
-                    className="py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 font-medium text-[11px]"
-                  >
-                    Select All ({activePage.elements.length})
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => dispatch({ type: 'CLEAR_SELECTION' })}
-                    className="py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 font-medium text-[11px]"
-                  >
-                    Clear Selection
-                  </button>
+                  }}
+                >
+                  {layerTree.map(renderLayerNode)}
                 </div>
+              )}
+            </div>
+          </div>
+        )}
 
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                  <span className="text-[11px] font-semibold text-slate-700 block">Alignment</span>
-                  <div className="grid grid-cols-6 gap-1">
-                    {(
-                      [
-                        { a: 'left', icon: AlignStartVertical, title: 'Align Left' },
-                        { a: 'center', icon: AlignCenterVertical, title: 'Align Center' },
-                        { a: 'right', icon: AlignEndVertical, title: 'Align Right' },
-                        { a: 'top', icon: AlignStartHorizontal, title: 'Align Top' },
-                        { a: 'middle', icon: AlignCenterHorizontal, title: 'Align Middle' },
-                        { a: 'bottom', icon: AlignEndHorizontal, title: 'Align Bottom' },
-                      ] as const
-                    ).map((btn) => {
-                      const Icon = btn.icon;
-                      return (
-                        <button data-touch-target
-                          key={btn.a}
-                          type="button"
-                          disabled={selectedIds.length === 0}
-                          onClick={() => dispatch({ type: 'ALIGN_SELECTED', alignment: btn.a })}
-                          title={btn.title}
-                          className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-35 flex items-center justify-center"
-                        >
-                          <Icon className="w-3.5 h-3.5" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+        {/* TAB 2: ASSETS & COMPONENTS */}
+        {primaryTab === 'assets' && (
+          <div className="p-2.5 space-y-3">
+            {/* Sub-tabs */}
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+              {(
+                [
+                  { id: 'components', label: 'Blocks' },
+                  { id: 'sections', label: 'Sections' },
+                  { id: 'saved', label: `Saved (${project.reusableComponents.length})` },
+                  { id: 'templates', label: 'Templates' },
+                  { id: 'media', label: 'Media' },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setAssetsSub(sub.id)}
+                  className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                    assetsSub === sub.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
 
-                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button data-touch-target
-                    type="button"
-                    disabled={selectedIds.length < 2}
-                    onClick={() => dispatch({ type: 'GROUP_SELECTED' })}
-                    className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-35 flex items-center justify-center gap-1 text-[11px] font-medium"
-                  >
-                    <Group className="w-3.5 h-3.5" />
-                    <span>Group</span>
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    disabled={selectedIds.length === 0}
-                    onClick={() => dispatch({ type: 'UNGROUP_SELECTED' })}
-                    className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-35 flex items-center justify-center gap-1 text-[11px] font-medium"
-                  >
-                    <Ungroup className="w-3.5 h-3.5" />
-                    <span>Ungroup</span>
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    disabled={selectedIds.length === 0}
-                    onClick={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
-                    className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-35 flex items-center justify-center gap-1 text-[11px] font-medium"
-                  >
-                    <CopyPlus className="w-3.5 h-3.5" />
-                    <span>Duplicate</span>
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    disabled={selectedIds.length === 0}
-                    onClick={() => dispatch({ type: 'DELETE_SELECTED' })}
-                    className="py-1.5 px-2 rounded border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-35 flex items-center justify-center gap-1 text-[11px] font-medium"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
+            {activeInsertParentId && assetsSub === 'components' && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800">
+                Inserting inside <strong>{singleSelectedElement?.name}</strong>
               </div>
             )}
 
-            {/* 2. LAYERS SECTION */}
-            {workspace.leftSection === 'layers' && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between pb-1">
-                  <span className="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1">
-                    <span>Layer Stack ({sortedLayers.length})</span>
-                    <HelpHint helpId="z_index" />
-                  </span>
+            {assetsSub === 'components' && (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={paletteQuery}
+                    onChange={(e) => setPaletteQuery(e.target.value)}
+                    placeholder="Search 40+ UI components..."
+                    className="w-full h-8 pl-8 pr-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                  />
                 </div>
-                {sortedLayers.length === 0 ? (
-                  <div className="text-xs text-slate-500 text-center py-6">No layers on {activePage.name} yet.</div>
-                ) : (
-                  sortedLayers.map((el) => {
-                    const sel = selectedIds.includes(el.id);
-                    return (
-                      <div
-                        key={el.id}
-                        role="group"
-                        aria-label={`Layer actions for ${el.name}`}
-                        className={`px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-1.5 ${
-                          sel ? 'border-blue-600 bg-blue-50/70' : 'border-slate-200 bg-white'
-                        }`}
+
+                {PALETTE_CATEGORIES.map((category) => {
+                  const items = filteredPalette.filter((item) => item.category === category);
+                  if (items.length === 0) return null;
+                  const isOpen = paletteQuery.trim().length > 0 || openCategories.has(category);
+                  return (
+                    <div key={category} className="border border-slate-200 rounded-lg overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => toggleCategory(category)}
+                        className="w-full min-h-[34px] px-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-700 cursor-pointer"
                       >
-                        <button data-touch-target
+                        <span>{category}</span>
+                        <span className="flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                          {items.length}
+                          {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="p-1.5 grid grid-cols-2 gap-1.5 bg-white">
+                          {items.map((item) => (
+                            <button
+                              key={item.type}
+                              type="button"
+                              draggable={!isSheet}
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData('application/x-forma-element', item.type);
+                                e.dataTransfer.effectAllowed = 'copy';
+                              }}
+                              onClick={() => {
+                                onAddElement(item.type, activeInsertParentId);
+                                if (isSheet) closePanel();
+                              }}
+                              className="min-h-[40px] px-2 py-1.5 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-pointer"
+                            >
+                              <div className="truncate">{item.label}</div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {assetsSub === 'sections' && (
+              <div className="space-y-2">
+                {SECTION_LIBRARY.map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => {
+                      onInsertSectionBlock(sec.id);
+                      if (isSheet) closePanel();
+                    }}
+                    className="w-full p-2.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/30 text-left transition-colors cursor-pointer space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900">{sec.name}</span>
+                      <LayoutTemplate className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    </div>
+                    <p className="text-[11px] text-slate-500 m-0 leading-snug">{sec.description}</p>
+                    <span className="text-[10px] font-mono text-slate-400">{sec.category}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {assetsSub === 'saved' && (
+              <div className="space-y-2.5">
+                {singleSelectedElement && !singleSelectedElement.sourceComponentId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSaveReusableComponent(
+                        singleSelectedElement.id,
+                        singleSelectedElement.name,
+                        'Custom'
+                      )
+                    }
+                    className="w-full min-h-[38px] px-3 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Component className="w-3.5 h-3.5" />
+                    <span className="truncate">Save &ldquo;{singleSelectedElement.name}&rdquo;</span>
+                  </button>
+                )}
+
+                {project.reusableComponents.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-400">
+                    No reusable components yet. Select any layer and save it as a master component.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {project.reusableComponents.map((comp) => (
+                      <div
+                        key={comp.id}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2"
+                      >
+                        <button
                           type="button"
-                          aria-pressed={sel}
-                          aria-label={`Select layer ${el.name}`}
-                          onClick={(e) => {
-                            dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id], append: e.shiftKey });
-                            onUpdateWorkspace({ selectionTarget: 'element' });
+                          onClick={() => {
+                            onInsertReusableComponent(comp.id);
+                            if (isSheet) closePanel();
                           }}
-                          className="min-w-0 min-h-[44px] flex-1 flex flex-col justify-center text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          className="flex-1 min-w-0 text-left cursor-pointer"
                         >
-                          <div className="font-medium text-slate-900 truncate">{el.name}</div>
-                          <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-                            {el.type} · z:{el.zIndex}
+                          <div className="text-xs font-semibold text-purple-900 truncate flex items-center gap-1.5">
+                            <Component className="w-3 h-3 text-purple-600 shrink-0" />
+                            <span className="truncate">{comp.name}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                            {comp.category} · {comp.template.type}
                           </div>
                         </button>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button data-touch-target
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'forward' });
-                            }}
-                            title="Bring forward"
-                            aria-label={`Bring ${el.name} forward`}
-                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button data-touch-target
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'backward' });
-                            }}
-                            title="Send backward"
-                            aria-label={`Send ${el.name} backward`}
-                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                          <button data-touch-target
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dispatch({
-                                type: 'UPDATE_ELEMENTS',
-                                ids: [el.id],
-                                updater: (item) => ({ ...item, visible: !item.visible }),
-                              });
-                            }}
-                            title="Toggle visibility"
-                            aria-label={`${el.visible ? 'Hide' : 'Show'} ${el.name}`}
-                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
-                          >
-                            {el.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-amber-600" />}
-                          </button>
-                          <button data-touch-target
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dispatch({
-                                type: 'UPDATE_ELEMENTS',
-                                ids: [el.id],
-                                updater: (item) => ({ ...item, locked: !item.locked }),
-                              });
-                            }}
-                            title="Lock / Unlock"
-                            aria-label={`${el.locked ? 'Unlock' : 'Lock'} ${el.name}`}
-                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
-                          >
-                            {el.locked ? <Lock className="w-3 h-3 text-amber-600" /> : <Unlock className="w-3 h-3" />}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteReusableComponent(comp.id)}
+                          aria-label={`Delete ${comp.name}`}
+                          className="h-8 w-8 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    );
-                  })
+                    ))}
+                  </div>
                 )}
               </div>
             )}
 
-            {/* 3. COMPONENTS SECTION */}
-            {workspace.leftSection === 'components' && (
+            {assetsSub === 'templates' && (
               <div className="space-y-3">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={componentSearch}
-                    onChange={(e) => setComponentSearch(e.target.value)}
-                    placeholder="Find button, card, form..."
-                    className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                  {componentSearch && (
-                    <button data-touch-target
-                      type="button"
-                      onClick={() => setComponentSearch('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {(['Structure', 'Content', 'Data & Forms', 'Interactive'] as const).map((cat) => {
-                  const q = componentSearch.trim().toLowerCase();
-                  const items = ELEMENT_PALETTE.filter(
-                    (p) =>
-                      p.category === cat &&
-                      (!q || p.label.toLowerCase().includes(q) || p.type.toLowerCase().includes(q))
-                  );
-                  if (items.length === 0) return null;
-                  return (
-                    <div key={cat} className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-slate-400">{cat}</div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {items.map((item) => (
-                          <button data-touch-target
-                            key={item.type}
-                            type="button"
-                            draggable
-                            onDragStart={(e) => e.dataTransfer.setData('application/forma-element', item.type)}
-                            onClick={() => dispatch({ type: 'ADD_ELEMENT', elementType: item.type })}
-                            className="min-h-[44px] p-2 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-grab active:cursor-grabbing"
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {/* Reusable Component Library */}
-                <div className="pt-3 border-t border-slate-200 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1">
-                      <span>Saved Library ({project.reusableComponents.length})</span>
-                      <HelpHint helpId="workflow_reusable_components" />
-                    </span>
-                    {selectedElements.length === 1 && (
-                      <button data-touch-target
-                        type="button"
-                        onClick={() => {
-                          setSaveCompName(selectedElements[0].name);
-                          setCompNameError(null);
-                          setShowSaveComp((v) => !v);
-                        }}
-                        className="min-h-[44px] px-2 text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
-                      >
-                        <BookmarkPlus className="w-3 h-3" />
-                        <span>Save</span>
-                      </button>
-                    )}
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Artboard Orientation
                   </div>
-
-                  {showSaveComp && selectedElements.length === 1 && (
-                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                      <input
-                        type="text"
-                        value={saveCompName}
-                        onChange={(e) => {
-                          setSaveCompName(e.target.value);
-                          if (e.target.value.trim()) setCompNameError(null);
-                        }}
-                        placeholder="Component name..."
-                        className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white"
-                      />
-                      {compNameError && <div className="text-[11px] text-red-600">{compNameError}</div>}
-                      <div className="flex justify-end gap-1.5">
-                        <button data-touch-target type="button" onClick={() => setShowSaveComp(false)} className="px-2 py-1 text-[11px] text-slate-600">
-                          Cancel
-                        </button>
-                        <button data-touch-target
-                          type="button"
-                          onClick={() => {
-                            if (!saveCompName.trim()) {
-                              setCompNameError(SOMALI_ERROR_MESSAGES.missingRequiredField('Component Name').message);
-                              return;
-                            }
-                            dispatch({
-                              type: 'SAVE_REUSABLE_COMPONENT',
-                              elementId: selectedElements[0].id,
-                              name: saveCompName,
-                              category: 'Custom',
-                            });
-                            setShowSaveComp(false);
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-semibold bg-blue-600 text-white rounded"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {project.reusableComponents.map((rc) => (
-                    <div key={rc.id} className="p-2 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-semibold text-slate-900 truncate">{rc.name}</div>
-                        <div className="text-[10px] text-slate-500">{rc.template.type}</div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button data-touch-target
-                          type="button"
-                          onClick={() => dispatch({ type: 'INSERT_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="min-h-[44px] min-w-[64px] px-3 py-2 rounded bg-slate-900 text-white text-[10px] font-semibold"
-                        >
-                          Insert
-                        </button>
-                        <button data-touch-target
-                          type="button"
-                          onClick={() => dispatch({ type: 'DELETE_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-red-600"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 4. ASSETS SECTION */}
-            {workspace.leftSection === 'assets' && (
-              <div className="space-y-3">
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-700 block mb-1.5">
-                    Curated Media Frames
-                  </span>
-                  <div className="space-y-2">
-                    {CURATED_MEDIA_ASSETS.map((asset) => (
-                      <button data-touch-target
-                        key={asset.id}
-                        type="button"
-                        onClick={() =>
-                          dispatch({
-                            type: 'ADD_ELEMENT',
-                            elementType: 'image',
-                            overrides: {
-                              name: asset.title,
-                              content: {
-                                title: asset.title,
-                                subtitle: asset.subtitle,
-                                imageUrl: asset.url,
-                              },
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white hover:border-blue-500 overflow-hidden text-left transition-colors cursor-pointer"
-                      >
-                        <img src={asset.url} alt={asset.title} className="w-full h-24 object-cover block" />
-                        <div className="p-2">
-                          <div className="text-[11px] font-semibold text-slate-900">{asset.title}</div>
-                          <div className="text-[10px] text-slate-500">{asset.subtitle} · Click to insert</div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-700 block">Brand Token Swatches</span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[
-                      { label: 'Primary', hex: project.designSystem.primaryColor },
-                      { label: 'Secondary', hex: project.designSystem.secondaryColor },
-                      { label: 'Accent', hex: project.designSystem.accentColor },
-                    ].map((sw) => (
-                      <button data-touch-target
-                        key={sw.label}
-                        type="button"
-                        onClick={() => {
-                          if (selectedIds.length > 0) {
-                            dispatch({
-                              type: 'UPDATE_ELEMENTS',
-                              ids: selectedIds,
-                              updater: (item) => ({
-                                ...item,
-                                appearance: { ...item.appearance, background: sw.hex, textColor: '#FFFFFF' },
-                              }),
-                            });
-                          }
-                        }}
-                        title={selectedIds.length ? `Apply ${sw.label} to selection` : sw.hex}
-                        className="p-1.5 rounded-lg border border-slate-200 text-left hover:border-slate-400"
-                      >
-                        <div className="h-6 rounded mb-1" style={{ backgroundColor: sw.hex }} />
-                        <div className="text-[10px] font-semibold text-slate-800">{sw.label}</div>
-                        <div className="text-[9px] font-mono text-slate-400">{sw.hex}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 5. TEMPLATES SECTION */}
-            {workspace.leftSection === 'templates' && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-700 block">
-                    Apply Layout to "{activePage.name}"
-                  </span>
-                  {(
-                    [
-                      { id: 'saas_landing', label: 'SaaS Landing', desc: 'Header, Hero, 3-col Grid, Pricing, Footer' },
-                      { id: 'dashboard', label: 'Analytics Console', desc: 'Topbar, Sidebar Rail, KPIs, Chart & Table' },
-                      { id: 'storefront', label: 'Storefront Catalog', desc: 'Navbar, Collection Hero, Product Grid' },
-                      { id: 'blank', label: 'Blank Page', desc: 'Clear page elements and build freely' },
-                    ] as const
-                  ).map((tpl) => (
-                    <button data-touch-target
-                      key={tpl.id}
-                      type="button"
-                      onClick={() =>
-                        dispatch({ type: 'APPLY_WIREFRAME_TEMPLATE', pageId: activePage.id, templateId: tpl.id })
-                      }
-                      className={`w-full p-2.5 rounded-xl border text-left transition-colors ${
-                        activePage.wireframeTemplate === tpl.id
-                          ? 'border-blue-600 bg-blue-50/70'
-                          : 'border-slate-200 bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="text-xs font-bold text-slate-900">{tpl.label}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{tpl.desc}</div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-700 block">Screen Orientation</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(['landscape', 'portrait'] as const).map((ori) => (
-                      <button data-touch-target
+                  <div className="grid grid-cols-2 gap-1">
+                    {(['portrait', 'landscape'] as const).map((ori) => (
+                      <button
                         key={ori}
                         type="button"
-                        onClick={() => dispatch({ type: 'UPDATE_METADATA', patch: { orientation: ori } })}
-                        className={`py-1.5 rounded-lg border text-[11px] font-semibold capitalize ${
-                          orientation === ori
-                            ? 'bg-slate-900 border-slate-900 text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        onClick={() => onUpdateMetadata({ orientation: ori })}
+                        className={`h-8 rounded-md text-xs font-semibold capitalize cursor-pointer ${
+                          (project.metadata.orientation || 'landscape') === ori
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white border border-slate-200 text-slate-700'
                         }`}
                       >
                         {ori}
@@ -747,483 +966,336 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     ))}
                   </div>
                 </div>
-              </div>
-            )}
-
-            {/* 6. PAGES SECTION */}
-            {workspace.leftSection === 'pages' && (
-              <div className="space-y-3">
-                <form
-                  className="flex gap-1.5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const trimmed = newPageName.trim() || `Page ${project.pages.length + 1}`;
-                    dispatch({ type: 'ADD_PAGE', name: trimmed });
-                    setNewPageName('');
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={newPageName}
-                    onChange={(e) => setNewPageName(e.target.value)}
-                    placeholder="New screen name..."
-                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                  <button data-touch-target
-                    type="submit"
-                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                </form>
-
                 <div className="space-y-1.5">
-                  {project.pages
-                    .slice()
-                    .sort((a, b) => a.order - b.order)
-                    .map((pg) => (
-                      <div
-                        key={pg.id}
-                        role="group"
-                        aria-label={`Page actions for ${pg.name}`}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
-                          pg.id === activePage.id
-                            ? 'border-blue-600 bg-blue-50/70'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <button data-touch-target
-                            type="button"
-                            aria-pressed={pg.id === activePage.id}
-                            onClick={() => dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id })}
-                            className="w-full text-left font-semibold text-slate-900 truncate"
-                          >
-                            {pg.name}
-                          </button>
-                          <div className="text-[10px] font-mono text-slate-500 truncate">
-                            {pg.slug} · {pg.elements.length} el
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button data-touch-target
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              dispatch({ type: 'DUPLICATE_PAGE', pageId: pg.id });
-                            }}
-                            title="Duplicate page"
-                            className="p-1 text-slate-400 hover:text-slate-800"
-                          >
-                            <CopyPlus className="w-3.5 h-3.5" />
-                          </button>
-                          {project.pages.length > 1 && (
-                            <button data-touch-target
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                dispatch({ type: 'DELETE_PAGE', pageId: pg.id });
-                              }}
-                              title="Delete page"
-                              className="p-1 text-slate-400 hover:text-red-600"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                </div>
-
-                <button data-touch-target
-                  type="button"
-                  onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'pages' })}
-                  className="w-full py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                >
-                  Open Pages Manager in Bottom Panel
-                </button>
-              </div>
-            )}
-
-            {/* 7. USER FLOW SECTION */}
-            {workspace.leftSection === 'user_flow' && (
-              <div className="space-y-3">
-                <p className="text-[11px] text-slate-500">
-                  Manage navigation links from <strong>{activePage.name}</strong> to other screens.
-                </p>
-                <div className="space-y-1.5">
-                  {project.pages
-                    .filter((p) => p.id !== activePage.id)
-                    .map((target) => {
-                      const linked = activePage.linksTo.includes(target.id);
-                      return (
-                        <button data-touch-target
-                          key={target.id}
-                          type="button"
-                          onClick={() =>
-                            dispatch({ type: 'TOGGLE_PAGE_LINK', fromPageId: activePage.id, toPageId: target.id })
-                          }
-                          className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between ${
-                            linked ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          <span className="font-medium truncate">→ {target.name}</span>
-                          <span className="text-[10px] font-semibold">{linked ? 'Linked' : 'Connect'}</span>
-                        </button>
-                      );
-                    })}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'user_flow' })}
-                    className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold"
-                  >
-                    Bottom Flow
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => onUpdateWorkspace({ bottomFullscreen: 'user_flow' })}
-                    className="py-1.5 px-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                    <span>Fullscreen</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 8. WIREFRAMES SECTION */}
-            {workspace.leftSection === 'wireframes' && (
-              <div className="space-y-3">
-                <button data-touch-target
-                  type="button"
-                  onClick={() =>
-                    onUpdateWorkspace({
-                      canvasMode: workspace.canvasMode === 'wireframe' ? 'design' : 'wireframe',
-                      previewMode: 'canvas',
-                    })
-                  }
-                  className={`w-full py-2 px-3 rounded-lg border text-xs font-semibold ${
-                    workspace.canvasMode === 'wireframe'
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
-                  }`}
-                >
-                  {workspace.canvasMode === 'wireframe' ? 'Switch Canvas to Visual Look' : 'View Wireframe on Canvas'}
-                </button>
-
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600 block">
-                    Sections on {activePage.name} ({activePage.elements.length})
-                  </span>
-                  {activePage.elements.map((el, idx) => (
-                    <button data-touch-target
-                      key={el.id}
+                  {TEMPLATE_ITEMS.map((tpl) => (
+                    <button
+                      key={tpl.id}
                       type="button"
-                      aria-pressed={selectedIds.includes(el.id)}
                       onClick={() => {
-                        dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id] });
-                        onUpdateWorkspace({ selectionTarget: 'element' });
+                        onApplyWireframeTemplate(tpl.id);
+                        if (isSheet) closePanel();
                       }}
-                      className="w-full px-2.5 py-2 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between text-left text-[11px] hover:bg-white"
+                      className="w-full p-2.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/30 text-left cursor-pointer"
                     >
-                      <span className="truncate font-medium">
-                        {idx + 1}. {el.name}
-                      </span>
-                      <span className="font-mono text-slate-400">{el.type}</span>
+                      <div className="text-xs font-semibold text-slate-900">{tpl.label}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{tpl.desc}</div>
                     </button>
                   ))}
                 </div>
-
-                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => onUpdateWorkspace({ bottomOpen: true, bottomTab: 'wireframes' })}
-                    className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold"
-                  >
-                    Bottom Panel
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => onUpdateWorkspace({ bottomFullscreen: 'wireframes' })}
-                    className="py-1.5 px-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                    <span>Fullscreen</span>
-                  </button>
-                </div>
               </div>
             )}
 
-            {/* 9. DESIGN SYSTEM SECTION */}
-            {workspace.leftSection === 'design_system' && (
+            {assetsSub === 'media' && (
               <div className="space-y-3">
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Base Design System
-                  <select
-                    value={project.designSystem.baseSystem}
-                    onChange={(e) => dispatch({ type: 'SET_DESIGN_SYSTEM', baseSystem: e.target.value as BaseDesignSystem })}
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  >
-                    {Object.entries(DESIGN_SYSTEM_PRESETS).map(([id, meta]) => (
-                      <option key={id} value={id}>
-                        {meta.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button data-touch-target
-                    type="button"
-                    onClick={() =>
-                      dispatch({
-                        type: 'UPDATE_DESIGN_SYSTEM',
-                        patch: {
-                          themeMode: 'light',
-                          visualStyles: project.designSystem.visualStyles.filter((s) => s !== 'dark_ui'),
-                        },
-                      })
-                    }
-                    className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
-                      project.designSystem.themeMode === 'light'
-                        ? 'bg-slate-900 border-slate-900 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>Light</span>
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { themeMode: 'dark' } })}
-                    className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
-                      project.designSystem.themeMode === 'dark'
-                        ? 'bg-slate-900 border-slate-900 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <Moon className="w-3.5 h-3.5" />
-                    <span>Dark</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="text-[10px] font-semibold text-slate-600">
-                    Primary
-                    <input
-                      type="color"
-                      value={project.designSystem.primaryColor}
-                      onChange={(e) =>
-                        dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { primaryColor: e.target.value.toUpperCase() } })
-                      }
-                      className="mt-1 w-full h-8 rounded border border-slate-300 cursor-pointer"
-                    />
-                  </label>
-                  <label className="text-[10px] font-semibold text-slate-600">
-                    Secondary
-                    <input
-                      type="color"
-                      value={project.designSystem.secondaryColor}
-                      onChange={(e) =>
-                        dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { secondaryColor: e.target.value.toUpperCase() } })
-                      }
-                      className="mt-1 w-full h-8 rounded border border-slate-300 cursor-pointer"
-                    />
-                  </label>
-                  <label className="text-[10px] font-semibold text-slate-600">
-                    Accent
-                    <input
-                      type="color"
-                      value={project.designSystem.accentColor}
-                      onChange={(e) =>
-                        dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { accentColor: e.target.value.toUpperCase() } })
-                      }
-                      className="mt-1 w-full h-8 rounded border border-slate-300 cursor-pointer"
-                    />
-                  </label>
-                </div>
-
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Typography
-                  <select
-                    value={project.designSystem.fontFamily}
-                    onChange={(e) =>
-                      dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { fontFamily: e.target.value as FontFamilyOption } })
-                    }
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  >
-                    {FONT_LIST.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[11px] font-semibold text-slate-700">
-                    <span>Global Radius</span>
-                    <span className="font-mono tabular-nums">{project.designSystem.radius}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    value={project.designSystem.radius}
-                    onChange={(e) =>
-                      dispatch({ type: 'UPDATE_DESIGN_SYSTEM', patch: { radius: Number(e.target.value) } })
-                    }
-                    className="w-full"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-700 block">Visual Styles</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {VISUAL_STYLE_LIST.map((st) => {
-                      const active = project.designSystem.visualStyles.includes(st.id);
-                      return (
-                        <button data-touch-target
-                          key={st.id}
-                          type="button"
-                          onClick={() => {
-                            const exists = project.designSystem.visualStyles.includes(st.id);
-                            const next = exists
-                              ? project.designSystem.visualStyles.filter((x) => x !== st.id)
-                              : [...project.designSystem.visualStyles, st.id];
-                            dispatch({
-                              type: 'UPDATE_DESIGN_SYSTEM',
-                              patch: {
-                                visualStyles: next.length ? next : ['minimalism'],
-                                ...(st.id === 'dark_ui' ? { themeMode: exists ? 'light' : 'dark' } : {}),
-                              },
-                            });
-                          }}
-                          className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left ${
-                            active ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold' : 'border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 10. PROJECT SETTINGS SECTION */}
-            {workspace.leftSection === 'settings' && (
-              <div className="space-y-3">
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Project Name
-                  <input
-                    type="text"
-                    value={project.metadata.name}
-                    onChange={(e) => dispatch({ type: 'UPDATE_METADATA', patch: { name: e.target.value } })}
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                </label>
-
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Application Type
-                  <input
-                    type="text"
-                    value={project.metadata.category}
-                    onChange={(e) => dispatch({ type: 'UPDATE_METADATA', patch: { category: e.target.value } })}
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                </label>
-
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Description
-                  <textarea
-                    rows={2}
-                    value={project.metadata.description}
-                    onChange={(e) => dispatch({ type: 'UPDATE_METADATA', patch: { description: e.target.value } })}
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[11px] font-semibold text-slate-700">
-                    Platform
-                    <select
-                      value={project.metadata.targetPlatform || 'web'}
-                      onChange={(e) =>
-                        dispatch({ type: 'UPDATE_METADATA', patch: { targetPlatform: e.target.value as TargetPlatform } })
-                      }
-                      className="mt-1 w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                <input
+                  ref={mediaInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    handleMediaUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => mediaInputRef.current?.click()}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg border border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/30 text-xs font-semibold text-slate-700 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Upload Local Image</span>
+                </button>
+                <div className="space-y-2">
+                  {CURATED_MEDIA_ASSETS.map((asset) => (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() => {
+                        onAddElement('image', activeInsertParentId, {
+                          name: asset.title,
+                          content: {
+                            title: asset.title,
+                            subtitle: asset.subtitle,
+                            imageUrl: asset.url,
+                          },
+                          frame: { x: 24, y: 24, width: 480, height: 290 },
+                        });
+                        if (isSheet) closePanel();
+                      }}
+                      className="w-full rounded-xl border border-slate-200 hover:border-blue-500 overflow-hidden text-left bg-white cursor-pointer"
                     >
-                      <option value="web">Web App</option>
-                      <option value="desktop">Desktop</option>
-                      <option value="mobile">Mobile</option>
-                      <option value="cross-platform">Cross-Platform</option>
-                    </select>
-                  </label>
-                  <label className="block text-[11px] font-semibold text-slate-700">
-                    Orientation
-                    <select
-                      value={orientation}
-                      onChange={(e) =>
-                        dispatch({ type: 'UPDATE_METADATA', patch: { orientation: e.target.value as ScreenOrientation } })
-                      }
-                      className="mt-1 w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="landscape">Landscape</option>
-                      <option value="portrait">Portrait</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Responsive Strategy
-                  <select
-                    value={project.metadata.strategy}
-                    onChange={(e) =>
-                      dispatch({ type: 'UPDATE_METADATA', patch: { strategy: e.target.value as ResponsiveStrategy } })
-                    }
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="responsive">Desktop + Mobile (Balanced)</option>
-                    <option value="desktop-first">Desktop-First</option>
-                    <option value="mobile-first">Mobile-First</option>
-                  </select>
-                </label>
-
-                <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                  <button data-touch-target
-                    type="button"
-                    onClick={() => dispatch({ type: 'APPLY_PLAN_TO_SITEMAP' })}
-                    className="w-full py-1.5 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Sync Required Pages to Sitemap</span>
-                  </button>
-                  <button data-touch-target
-                    type="button"
-                    onClick={onOpenHandoff}
-                    className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <FileCode2 className="w-3.5 h-3.5" />
-                    <span>Open Validate &amp; Code Handoff</span>
-                  </button>
+                      <div className="aspect-[16/9] bg-slate-100 overflow-hidden">
+                        <img src={asset.url} alt={asset.title} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="p-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 truncate">{asset.title}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{asset.category}</div>
+                        </div>
+                        <ImageIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </div>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
           </div>
+        )}
 
-          {/* Right-edge Resize Handle (Desktop) */}
-          <div
-            onPointerDown={startResizeLeft}
-            title="Drag to resize left panel"
-            className="hidden md:block absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-500/40 transition-colors"
-          />
-        </aside>
+        {/* TAB 3: DESIGN SYSTEM & BRIEF */}
+        {primaryTab === 'design' && (
+          <div className="p-3 space-y-4 text-xs">
+            <div className="space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Design System Preset
+              </div>
+              <select
+                value={project.designSystem.baseSystem}
+                onChange={(e) => onSetDesignSystem(e.target.value as BaseDesignSystem)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+              >
+                {(Object.keys(DESIGN_SYSTEM_PRESETS) as BaseDesignSystem[]).map((key) => (
+                  <option key={key} value={key}>
+                    {DESIGN_SYSTEM_PRESETS[key].name} ({DESIGN_SYSTEM_PRESETS[key].vendor})
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg">
+                {(['light', 'dark'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onUpdateDesignSystem({ themeMode: mode })}
+                    className={`h-8 rounded-md text-xs font-semibold capitalize cursor-pointer ${
+                      project.designSystem.themeMode === mode
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {mode} Theme
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Color Tokens
+              </div>
+              <ColorTokenField
+                label="Primary Brand"
+                value={project.designSystem.primaryColor}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ primaryColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+              <ColorTokenField
+                label="Secondary"
+                value={project.designSystem.secondaryColor}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ secondaryColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+              <ColorTokenField
+                label="Accent"
+                value={project.designSystem.accentColor}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ accentColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+              <ColorTokenField
+                label="Surface"
+                value={project.designSystem.surfaceColor || '#FFFFFF'}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ surfaceColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+              <ColorTokenField
+                label="Canvas Background"
+                value={project.designSystem.backgroundColor || '#F8FAFC'}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ backgroundColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+              <ColorTokenField
+                label="Border"
+                value={project.designSystem.borderColor || '#E2E8F0'}
+                designSystem={project.designSystem}
+                onChangeColor={(hex) => onUpdateDesignSystem({ borderColor: hex })}
+                onToggleSavedColor={onToggleSavedColor}
+                onRecordRecentColor={onRecordRecentColor}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Typography &amp; Geometry
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-slate-600">Font Family</span>
+                <select
+                  value={project.designSystem.fontFamily}
+                  onChange={(e) => onUpdateDesignSystem({ fontFamily: e.target.value as FontFamilyOption })}
+                  className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {FONT_OPTIONS.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-slate-600">
+                  <span>Corner Radius</span>
+                  <span className="font-mono tabular-nums">{project.designSystem.radius}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  value={project.designSystem.radius}
+                  onChange={(e) => onUpdateDesignSystem({ radius: Number(e.target.value) })}
+                  className="w-full accent-blue-600"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-600">Shadow</span>
+                  <select
+                    value={project.designSystem.shadow}
+                    onChange={(e) => onUpdateDesignSystem({ shadow: e.target.value as ShadowLevel })}
+                    className="w-full h-8 px-2 rounded border border-slate-300 bg-white text-xs"
+                  >
+                    <option value="none">None</option>
+                    <option value="subtle">Subtle</option>
+                    <option value="medium">Medium</option>
+                    <option value="elevated">Elevated</option>
+                    <option value="brutalist">Brutalist</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-600">Spacing Unit</span>
+                  <select
+                    value={project.designSystem.spacingUnit}
+                    onChange={(e) => onUpdateDesignSystem({ spacingUnit: Number(e.target.value) })}
+                    className="w-full h-8 px-2 rounded border border-slate-300 bg-white text-xs tabular-nums"
+                  >
+                    <option value={4}>4 px</option>
+                    <option value={6}>6 px</option>
+                    <option value={8}>8 px</option>
+                    <option value={12}>12 px</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Visual Styles
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {VISUAL_STYLES.map((st) => {
+                  const active = project.designSystem.visualStyles.includes(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        const prev = project.designSystem.visualStyles;
+                        const next = active ? prev.filter((v) => v !== st.id) : [...prev, st.id];
+                        onUpdateDesignSystem({
+                          visualStyles: next.length > 0 ? next : ['minimalism'],
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 border-blue-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Project Info
+              </div>
+              <input
+                type="text"
+                value={project.metadata.name}
+                onChange={(e) => onUpdateMetadata({ name: e.target.value })}
+                placeholder="Project name"
+                className="w-full h-8 px-2.5 rounded border border-slate-300 bg-white text-xs font-medium"
+              />
+              <textarea
+                rows={2}
+                value={project.metadata.description}
+                onChange={(e) => onUpdateMetadata({ description: e.target.value })}
+                placeholder="Short project description..."
+                className="w-full p-2 rounded border border-slate-300 bg-white text-xs"
+              />
+              <div className="flex flex-col gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenHandoff}
+                  className="w-full h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Open Validation &amp; Handoff</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>App Settings &amp; Backups</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Non-overlapping desktop right resize strip */}
+      {!isSheet && (
+        <div
+          onPointerDown={startResize}
+          className="absolute top-0 bottom-0 -right-1 w-2 cursor-col-resize hover:bg-blue-500/30 transition-colors z-10"
+          title="Drag to resize panel"
+        />
       )}
     </div>
   );
+
+  if (isSheet) {
+    return (
+      <div className="fixed inset-0 z-40 bg-slate-950/45 flex flex-col justify-end" onClick={closePanel}>
+        <div onClick={(e) => e.stopPropagation()}>{panelBody}</div>
+      </div>
+    );
+  }
+
+  if (isOverlay) {
+    return (
+      <div className="fixed inset-0 z-40 bg-slate-950/35 flex justify-start" onClick={closePanel}>
+        <div className="h-full" onClick={(e) => e.stopPropagation()}>
+          {panelBody}
+        </div>
+      </div>
+    );
+  }
+
+  return panelBody;
 };
