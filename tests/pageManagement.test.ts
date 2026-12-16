@@ -106,5 +106,5 @@ test('page links can be toggled on and off but cannot link to the same page', ()
   assert.ok(!unlinked.present.pages.find((page) => page.id === from.id)!.linksTo.includes(to.id));
 
   const selfLink = studioReducer(withTarget, { type: 'TOGGLE_PAGE_LINK', fromPageId: from.id, toPageId: from.id });
-  assert.equal(selfLink, state);
+  assert.equal(selfLink, withTarget);
 });
