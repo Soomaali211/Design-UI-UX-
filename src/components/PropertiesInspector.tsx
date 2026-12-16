@@ -399,7 +399,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Close Inspector"
-            className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -597,7 +597,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Close Inspector"
-            className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -787,7 +787,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           type="button"
           onClick={onClose}
           title="Close Inspector"
-          className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
+          className="min-h-[44px] min-w-[44px] p-2 rounded flex items-center justify-center hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
