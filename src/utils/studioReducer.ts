@@ -542,23 +542,28 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'REORDER_PAGE_ELEMENTS': {
-      const nextPages = present.pages.map((p) => {
-        if (p.id !== action.pageId) return p;
-        const list = [...p.elements];
-        if (action.fromIndex < 0 || action.toIndex < 0 || action.fromIndex >= list.length || action.toIndex >= list.length) {
-          return p;
-        }
-        const [moved] = list.splice(action.fromIndex, 1);
-        list.splice(action.toIndex, 0, moved);
-        // Reflow Y positions cleanly in wireframe order
-        let curY = 20;
-        const reflowed = list.map((el, idx) => {
-          const updated = { ...el, zIndex: idx + 1, frame: { ...el.frame, y: curY } };
-          curY += el.frame.height + 16;
-          return updated;
-        });
-        return { ...p, elements: reflowed };
-      });
+      const page = present.pages.find((p) => p.id === action.pageId);
+      if (!page) return state;
+
+      // The Wireframes list is ordered by z-index, not the persisted array order.
+      // Reordering must never move canvas frames: it changes stacking order only.
+      const ordered = [...page.elements].sort((a, b) => a.zIndex - b.zIndex);
+      if (
+        action.fromIndex < 0 ||
+        action.toIndex < 0 ||
+        action.fromIndex >= ordered.length ||
+        action.toIndex >= ordered.length ||
+        action.fromIndex === action.toIndex
+      ) {
+        return state;
+      }
+
+      const [moved] = ordered.splice(action.fromIndex, 1);
+      ordered.splice(action.toIndex, 0, moved);
+      const reindexed = ordered.map((el, index) => ({ ...el, zIndex: index + 1 }));
+      const nextPages = present.pages.map((p) =>
+        p.id === action.pageId ? { ...p, elements: reindexed } : p
+      );
       return pushHistory(state, { ...present, pages: nextPages });
     }
 
