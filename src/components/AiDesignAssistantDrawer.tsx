@@ -226,7 +226,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
           <h2 className="font-display font-bold text-sm text-slate-900">AI Design Assistant</h2>
           <HelpHint helpId="workflow_ai_assistant" />
         </div>
-        <button type="button" onClick={onClose} aria-label="Close AI Design Assistant" className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md">
+        <button data-touch-target type="button" onClick={onClose} aria-label="Close AI Design Assistant" className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -270,7 +270,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
             <span className="text-[10px] font-mono text-slate-400">Offline Safe</span>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 runDeterministicLocalCommand(
@@ -283,7 +283,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
             >
               Fix Mobile
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 runDeterministicLocalCommand(
@@ -296,7 +296,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
             >
               Tidy Spacing
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 runDeterministicLocalCommand(
@@ -316,7 +316,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
           <span className="text-xs font-semibold text-slate-800 block">Somali &amp; English AI Prompts</span>
           <div className="flex flex-wrap gap-1.5">
             {SOMALI_AND_ENGLISH_PROMPTS.map((ex) => (
-              <button
+              <button data-touch-target
                 key={ex}
                 type="button"
                 onClick={() => setInstruction(ex)}
@@ -400,7 +400,7 @@ export const AiDesignAssistantDrawer: React.FC<AiDesignAssistantDrawerProps> = (
           placeholder="Qor tilmaan Af-Soomaali ama English ah (tusaale: Mobile-ka hagaaji)..."
           className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
         />
-        <button
+        <button data-touch-target
           type="submit"
           disabled={!instruction.trim() || loading}
           className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
