@@ -28,8 +28,10 @@ import {
 import { DESIGN_SYSTEM_PRESETS } from '../utils/defaults';
 import { SOMALI_ERROR_MESSAGES, validatePositiveRange } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
+import { PanelPresentation } from '../utils/workspaceLayout';
 
 interface PropertiesInspectorProps {
+  presentation: PanelPresentation;
   selectedElements: CanvasElement[];
   selectionTarget: 'canvas' | 'screen' | 'element';
   activePage: SitemapPage;
@@ -120,6 +122,7 @@ const InspectorSection: React.FC<SectionProps> = ({ title, helpId, defaultOpen =
 };
 
 export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
+  presentation,
   selectedElements,
   selectionTarget,
   activePage,
@@ -185,8 +188,13 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const orientation = metadata.orientation || 'landscape';
   const artboardWidth = orientation === 'portrait' ? 480 : 1120;
 
-  const wrapperClass =
-    'fixed md:relative right-0 top-20 md:top-0 bottom-0 md:bottom-auto h-[calc(100vh-5rem)] md:h-full bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden shadow-2xl md:shadow-none z-40';
+  const wrapperClass = `bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden ${
+    presentation === 'docked'
+      ? 'relative h-full shadow-none z-30'
+      : presentation === 'overlay'
+      ? 'absolute right-0 top-0 bottom-0 h-full shadow-2xl z-50'
+      : 'fixed right-0 top-0 bottom-0 h-full shadow-2xl z-50'
+  }`;
 
   const ResizeHandle = (
     <div
@@ -199,7 +207,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   // 1. SCREEN INSPECTOR (when user clicks screen header or Screen Inspector trigger)
   if (selectedElements.length === 0 && selectionTarget === 'screen') {
     return (
-      <aside style={{ width: panelWidth }} className={wrapperClass}>
+      <aside
+        style={{ width: presentation === 'sheet' ? Math.min(panelWidth, Math.max(280, window.innerWidth * 0.9)) : panelWidth }}
+        className={wrapperClass}
+      >
         {ResizeHandle}
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
