@@ -580,7 +580,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           ...action.overrides,
           frame: {
             x: action.x ?? action.overrides?.frame?.x ?? (orientation === 'portrait' ? 20 : 24),
-            y: action.y ?? action.overrides?.frame?.y ?? Math.min(bottomY, 1200),
+            y: action.y ?? action.overrides?.frame?.y ?? bottomY,
             width: action.overrides?.frame?.width ?? Math.min(defaultEl.frame.width, maxArtboardW),
             height: action.overrides?.frame?.height ?? defaultEl.frame.height,
           },
@@ -917,7 +917,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         ...JSON.parse(JSON.stringify(comp.template)),
         id: uid('el'),
         zIndex: maxZ + 1,
-        frame: { ...comp.template.frame, y: Math.min(bottomY, 1200) },
+        frame: { ...comp.template.frame, y: bottomY },
       };
       const nextProject = mutateActivePageElements(present, (els) => [...els, instance]);
       return pushHistory(state, nextProject, [instance.id]);
