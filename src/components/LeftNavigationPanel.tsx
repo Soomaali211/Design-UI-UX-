@@ -401,11 +401,12 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                         <button
                           type="button"
                           aria-pressed={sel}
+                          aria-label={`Select layer ${el.name}`}
                           onClick={(e) => {
                             dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id], append: e.shiftKey });
                             onUpdateWorkspace({ selectionTarget: 'element' });
                           }}
-                          className="min-w-0 flex-1 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          className="min-w-0 min-h-[44px] flex-1 flex flex-col justify-center text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                         >
                           <div className="font-medium text-slate-900 truncate">{el.name}</div>
                           <div className="text-[10px] font-mono text-slate-400 tabular-nums">
@@ -420,6 +421,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'forward' });
                             }}
                             title="Bring forward"
+                            aria-label={`Bring ${el.name} forward`}
                             className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowUp className="w-3 h-3" />
@@ -431,6 +433,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'backward' });
                             }}
                             title="Send backward"
+                            aria-label={`Send ${el.name} backward`}
                             className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowDown className="w-3 h-3" />
@@ -446,6 +449,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Toggle visibility"
+                            aria-label={`${el.visible ? 'Hide' : 'Show'} ${el.name}`}
                             className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-amber-600" />}
@@ -461,6 +465,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Lock / Unlock"
+                            aria-label={`${el.locked ? 'Unlock' : 'Lock'} ${el.name}`}
                             className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.locked ? <Lock className="w-3 h-3 text-amber-600" /> : <Unlock className="w-3 h-3" />}
