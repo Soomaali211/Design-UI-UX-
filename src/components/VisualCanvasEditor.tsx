@@ -147,8 +147,22 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   // Keyboard shortcuts for Tools, Zoom, Undo/Redo, Selection & Nudge
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isEditable = Boolean(
+        target?.isContentEditable ||
+        target?.closest('[contenteditable="true"]') ||
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT'
+      );
+      const isInteractiveControl = Boolean(
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        target?.getAttribute('role') === 'button' ||
+        target?.closest('[role="button"]')
+      );
+      if (isEditable || isInteractiveControl) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -227,12 +241,15 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpacePressed(false);
     };
+    const onWindowBlur = () => setSpacePressed(false);
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [dispatch, selectedIds, workspace.zoom, workspace.leftOpen, workspace.rightOpen, workspace.bottomOpen, workspaceLayout.mode]);
 
