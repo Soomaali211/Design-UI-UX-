@@ -468,12 +468,37 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
   };
 
   const onCanvasPointerCancel = () => {
-    if (selectionStartRef.current) {
-      selectionStartRef.current = null;
-      setSelectionRect(null);
-      suppressArtboardClickRef.current = false;
+    // A cancelled pointer gesture must not be committed as a completed edit.
+    // Restore the original document frames and viewport offset without adding
+    // an undo entry, then clear every transient gesture state.
+    const drag = dragInfo.current;
+    if (drag) {
+      drag.origFrames.forEach((frame, id) => {
+        dispatch({
+          type: 'UPDATE_ELEMENT_FRAME',
+          id,
+          frame,
+          skipHistory: true,
+        });
+      });
+      dragInfo.current = null;
     }
-    onCanvasPointerUp();
+
+    if (panStartRef.current) {
+      onUpdateWorkspace({
+        panOffset: {
+          x: panStartRef.current.origX,
+          y: panStartRef.current.origY,
+        },
+      });
+      panStartRef.current = null;
+    }
+
+    selectionStartRef.current = null;
+    setSelectionRect(null);
+    setIsPanning(false);
+    setGuides({ x: null, y: null });
+    suppressArtboardClickRef.current = false;
   };
 
   const handleArtboardClick = (e: React.MouseEvent) => {
