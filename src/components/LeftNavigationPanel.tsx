@@ -513,7 +513,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData('application/forma-element', item.type)}
                             onClick={() => dispatch({ type: 'ADD_ELEMENT', elementType: item.type })}
-                            className="p-2 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-grab active:cursor-grabbing"
+                            className="min-h-[44px] p-2 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 text-left text-[11px] font-medium text-slate-800 transition-colors cursor-grab active:cursor-grabbing"
                           >
                             {item.label}
                           </button>
@@ -538,7 +538,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                           setCompNameError(null);
                           setShowSaveComp((v) => !v);
                         }}
-                        className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                        className="min-h-[44px] px-2 text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
                       >
                         <BookmarkPlus className="w-3 h-3" />
                         <span>Save</span>
@@ -596,14 +596,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => dispatch({ type: 'INSERT_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold"
+                          className="min-h-[44px] min-w-[64px] px-3 py-2 rounded bg-slate-900 text-white text-[10px] font-semibold"
                         >
                           Insert
                         </button>
                         <button
                           type="button"
                           onClick={() => dispatch({ type: 'DELETE_REUSABLE_COMPONENT', componentId: rc.id })}
-                          className="p-1 text-slate-400 hover:text-red-600"
+                          className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-red-600"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
