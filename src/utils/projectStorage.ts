@@ -10,6 +10,7 @@ import {
 } from '../types/studio';
 import { detectFileLanguage, normalizeRepoPath } from './codeAnalyzer';
 import { serializeProjectSave } from './projectSaveQueue';
+import { mergeProjectSummaries, selectNewestProject } from './projectReconciliation';
 import { buildCodeProjectConfig } from './codeProjectImporter';
 import {
   deleteSavedProject as deleteLocalStorageProject,
@@ -201,12 +202,12 @@ async function syncLegacyLocalProjectsToDb(): Promise<void> {
   const legacyList = listLocalStorageProjects();
   if (legacyList.length === 0) return;
   for (const item of legacyList) {
+    const loaded = loadLocalStorageProject(item.id);
+    if (!loaded) continue;
     const existing = await idbGetProject(item.id);
-    if (!existing) {
-      const loaded = loadLocalStorageProject(item.id);
-      if (loaded) {
-        await idbPutProject(loaded);
-      }
+    const newest = selectNewestProject([existing, loaded].filter((p): p is ProjectState => Boolean(p)));
+    if (newest && newest !== existing) {
+      await idbPutProject(newest);
     }
   }
 }
@@ -260,63 +261,65 @@ export function saveProjectPersistent(project: ProjectState): Promise<void> {
   });
 }
 export async function listProjectsPersistent(): Promise<SavedProjectSummary[]> {
+  const catalogs: SavedProjectSummary[][] = [];
+
   if (typeof window !== 'undefined' && window.formaDesktop) {
     try {
-      const desktopList = await window.formaDesktop.storageListProjects();
-      if (desktopList.length > 0) return desktopList;
+      catalogs.push(await window.formaDesktop.storageListProjects());
     } catch {
-      // fall through
+      // Other storage backends may still contain projects.
     }
   }
 
   if (Capacitor.isNativePlatform()) {
+    const nativeSummaries: SavedProjectSummary[] = [];
     try {
       const dir = await Filesystem.readdir({
         path: ANDROID_PROJECTS_DIR,
         directory: Directory.Data,
       });
-      const summaries: SavedProjectSummary[] = [];
       for (const entry of dir.files) {
         const name = typeof entry === 'string' ? entry : entry.name;
         if (!name.endsWith('.forma.json')) continue;
-        const file = await Filesystem.readFile({
-          path: `${ANDROID_PROJECTS_DIR}/${name}`,
-          directory: Directory.Data,
-          encoding: Encoding.UTF8,
-        });
-        if (typeof file.data === 'string') {
+        try {
+          const file = await Filesystem.readFile({
+            path: `${ANDROID_PROJECTS_DIR}/${name}`,
+            directory: Directory.Data,
+            encoding: Encoding.UTF8,
+          });
+          if (typeof file.data !== 'string') continue;
           const parsed = JSON.parse(file.data) as ProjectState;
           if (parsed?.metadata?.id) {
-            summaries.push(summarizeProject(parsed));
+            nativeSummaries.push(summarizeProject(parsed));
             await idbPutProject(parsed);
           }
+        } catch {
+          // Skip a corrupt/unreadable file without hiding other saved projects.
         }
       }
-      if (summaries.length > 0) {
-        return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      }
     } catch {
-      // Directory may not exist on fresh install yet
+      // A missing native directory is normal on a fresh install.
     }
+    catalogs.push(nativeSummaries);
   }
 
   await syncLegacyLocalProjectsToDb();
   const dbProjects = await idbGetAllProjects();
-  if (dbProjects.length > 0) {
-    return dbProjects
-      .map(summarizeProject)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }
-  return listLocalStorageProjects();
+  catalogs.push(dbProjects.map(summarizeProject));
+  catalogs.push(listLocalStorageProjects());
+
+  return mergeProjectSummaries(catalogs);
 }
 
 export async function loadProjectPersistent(id: string): Promise<ProjectState | null> {
+  const candidates: ProjectState[] = [];
+
   if (typeof window !== 'undefined' && window.formaDesktop) {
     try {
       const loaded = await window.formaDesktop.storageLoadProject(id);
-      if (loaded) return loaded;
+      if (loaded?.metadata?.id === id) candidates.push(loaded);
     } catch {
-      // fallback
+      // Continue to the other storage backends.
     }
   }
 
@@ -329,16 +332,20 @@ export async function loadProjectPersistent(id: string): Promise<ProjectState | 
       });
       if (typeof file.data === 'string') {
         const parsed = JSON.parse(file.data) as ProjectState;
-        if (parsed?.metadata?.id) return parsed;
+        if (parsed?.metadata?.id === id) candidates.push(parsed);
       }
     } catch {
-      // fallback to IndexedDB
+      // Continue to IndexedDB and the legacy local cache.
     }
   }
 
   const fromIdb = await idbGetProject(id);
-  if (fromIdb) return fromIdb;
-  return loadLocalStorageProject(id);
+  if (fromIdb?.metadata?.id === id) candidates.push(fromIdb);
+
+  const fromLocalStorage = loadLocalStorageProject(id);
+  if (fromLocalStorage?.metadata?.id === id) candidates.push(fromLocalStorage);
+
+  return selectNewestProject(candidates, id);
 }
 
 export async function deleteProjectPersistent(id: string): Promise<void> {
