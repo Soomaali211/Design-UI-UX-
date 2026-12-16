@@ -112,7 +112,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
       <div className="min-h-11 px-2.5 sm:px-3 py-1 flex items-center justify-between gap-2 border-b border-slate-800/90 overflow-x-auto studio-scroll">
         {/* Left: Brand + Project Switcher + Save + Undo/Redo */}
         <div className="flex items-center gap-2 min-w-0">
-          <button
+          <button data-touch-target
             type="button"
             onClick={onOpenNewProjectHub}
             title="New Project Hub"
@@ -127,7 +127,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
           </button>
 
           <div className="relative min-w-0">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => setProjectMenuOpen((v) => !v)}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs transition-colors max-w-[230px] cursor-pointer"
@@ -147,7 +147,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
               >
                 <div className="flex items-center justify-between px-2 py-1.5 border-b border-slate-100 mb-1">
                   <span className="text-xs font-bold text-slate-900">Switch or Create Project</span>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => {
                       setProjectMenuOpen(false);
@@ -168,7 +168,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                         p.id === project.metadata.id ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'
                       }`}
                     >
-                      <button
+                      <button data-touch-target
                         type="button"
                         onClick={() => {
                           onLoadProject(p.id);
@@ -182,7 +182,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                         </div>
                       </button>
                       {savedProjects.length > 1 && p.id !== project.metadata.id && (
-                        <button
+                        <button data-touch-target
                           type="button"
                           onClick={() => onDeleteSavedProject(p.id)}
                           title="Delete saved project"
@@ -198,7 +198,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             )}
           </div>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onOpenNewProjectHub}
             title="Create New Project"
@@ -208,7 +208,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span>New</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onSaveProject}
             title="Save project locally"
@@ -221,7 +221,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
           </button>
 
           <div className="flex items-center border-l border-slate-800 pl-2 gap-0.5 shrink-0">
-            <button
+            <button data-touch-target
               type="button"
               disabled={!canUndo}
               onClick={onUndo}
@@ -230,7 +230,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button data-touch-target
               type="button"
               disabled={!canRedo}
               onClick={onRedo}
@@ -246,7 +246,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto studio-scroll shrink-0">
           {/* Visual Look | Wireframe toggle */}
           <div className="flex items-center p-0.5 rounded-md bg-slate-900 border border-slate-800 shrink-0">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas' })}
               className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
@@ -257,7 +257,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             >
               Visual Look
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateWorkspace({ canvasMode: 'wireframe', previewMode: 'canvas' })}
               className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
@@ -270,7 +270,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             </button>
           </div>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() =>
               onUpdateWorkspace({
@@ -287,7 +287,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span className="hidden sm:inline">Responsive</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() =>
               onUpdateWorkspace({
@@ -304,7 +304,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span>Prototype</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onToggleAiDrawer}
             className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -315,7 +315,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span className="hidden md:inline">AI Copilot</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onOpenHandoff}
             className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -331,7 +331,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
           </button>
 
           {onOpenSettings && (
-            <button
+            <button data-touch-target
               type="button"
               onClick={onOpenSettings}
               title="Settings, Storage & Updates"
@@ -355,7 +355,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             const Icon = tool.icon;
             const active = workspace.activeTool === tool.id && workspace.previewMode === 'canvas';
             return (
-              <button
+              <button data-touch-target
                 key={tool.id}
                 type="button"
                 onClick={() => onSelectTool(tool.id)}
@@ -374,7 +374,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
         {/* View Controls */}
         <div className="flex items-center gap-1 shrink-0">
           <div className="flex items-center border border-slate-800 rounded bg-slate-950/60">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 onUpdateWorkspace({ zoom: Math.max(0.3, Number((workspace.zoom - 0.1).toFixed(2))) })
@@ -384,7 +384,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateWorkspace({ zoom: 1 })}
               title="Actual Size (100%)"
@@ -392,7 +392,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             >
               {Math.round(workspace.zoom * 100)}%
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() =>
                 onUpdateWorkspace({ zoom: Math.min(1.6, Number((workspace.zoom + 0.1).toFixed(2))) })
@@ -404,7 +404,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             </button>
           </div>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onFitToScreen}
             title="Fit to Screen"
@@ -412,7 +412,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
           >
             Fit
           </button>
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ zoom: 1, panOffset: { x: 0, y: 0 } })}
             title="Actual Size (100%)"
@@ -423,7 +423,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
 
           <div className="h-3.5 w-px bg-slate-800 mx-0.5" />
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
             title="Toggle Canvas Grid"
@@ -435,7 +435,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span className="hidden md:inline">Grid</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
             title="Toggle Rulers"
@@ -447,7 +447,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span className="hidden lg:inline">Rulers</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ showGuides: !workspace.showGuides })}
             title="Toggle Snap Guides"
@@ -459,7 +459,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <span className="hidden lg:inline">Guides</span>
           </button>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={() =>
               onUpdateWorkspace({
@@ -480,7 +480,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
 
         {/* Workspace Controls */}
         <div className="flex items-center gap-1 shrink-0 border-l border-slate-800 pl-2">
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
             title={workspace.leftOpen ? 'Hide Left Panel' : 'Show Left Panel'}
@@ -491,7 +491,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <PanelLeft className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Left</span>
           </button>
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
             title={workspace.bottomOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
@@ -502,7 +502,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <PanelBottom className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Bottom</span>
           </button>
-          <button
+          <button data-touch-target
             type="button"
             onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
             title={workspace.rightOpen ? 'Hide Right Inspector' : 'Show Right Inspector'}
@@ -513,7 +513,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             <PanelRight className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Right</span>
           </button>
-          <button
+          <button data-touch-target
             type="button"
             onClick={onRestoreDefaultWorkspace}
             title="Restore Default Workspace"
