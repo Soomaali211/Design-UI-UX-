@@ -429,7 +429,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'backward' });
                             }}
                             title="Send backward"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
@@ -444,7 +444,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Toggle visibility"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-amber-600" />}
                           </button>
@@ -459,7 +459,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               });
                             }}
                             title="Lock / Unlock"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             {el.locked ? <Lock className="w-3 h-3 text-amber-600" /> : <Unlock className="w-3 h-3" />}
                           </button>
