@@ -82,8 +82,15 @@ Before release:
 - real-device Android portrait/landscape, touch, keyboard, Back navigation, and persistence checks;
 - explicit user approval.
 
-## Current verified checkpoint
+## Current verified checkpoint — post-merge update (2026-12-16)
 
-Commit `ad60028ae9d88fb0f2656f9d1a0aebe63977e198` on PR #6 has a successful CI run (`49892138145`): TypeScript typecheck, unit tests, web/Electron bundle, Capacitor sync, and Android debug APK compilation all passed.
+PR #6 was explicitly approved and merged into `main`.
+- Merge commit: `4c22b657bdc005eac6a0c610162fcc66a34786bc`
+- PR head: `dd4a5c72aa3656e27742b373652e7d7715643e12`
+- GitHub Actions run: `49898787923` — completed successfully.
+- TypeScript typecheck, unit tests, web/Electron bundle: PASS.
+- Capacitor Android sync and Android debug APK compilation: PASS.
 
-This confirms automated build health for that commit; it does not replace real-device testing. PR #6 remains Draft and unmerged. The current work should continue from this checkpoint with targeted defect removal and regression coverage.
+This verifies automated build health for the merged PR. It does not prove real-device behavior. Android device QA (portrait/landscape, touch gestures, keyboard, safe areas, Back navigation, and persistence round trips) remains outstanding. No new signed Release APK has been published, and the existing application ID/signing identity and saved project data have not been intentionally changed or deleted.
+
+Continue follow-up work from the merged `main` state on a new branch. Keep changes focused, add regression tests, and submit a new PR for review. Do not publish a Release APK without explicit approval.
