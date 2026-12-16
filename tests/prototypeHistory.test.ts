@@ -41,3 +41,10 @@ test('history helpers handle empty and invalid targets safely', () => {
   assert.deepEqual(appendPrototypeHistory([], ''), []);
   assert.deepEqual(prunePrototypeHistory(['gone'], new Set(), 'gone'), []);
 });
+
+test('history pruning collapses adjacent duplicate visits', () => {
+  assert.deepEqual(
+    prunePrototypeHistory(['home', 'about', 'about', 'removed', 'profile'], new Set(['home', 'about', 'profile']), 'profile'),
+    ['home', 'about', 'profile']
+  );
+});
