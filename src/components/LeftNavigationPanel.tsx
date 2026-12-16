@@ -53,6 +53,7 @@ import {
 import { DESIGN_SYSTEM_PRESETS, ELEMENT_PALETTE } from '../utils/defaults';
 import { StudioAction } from '../utils/studioReducer';
 import { PanelPresentation } from '../utils/workspaceLayout';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
 
@@ -176,12 +177,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
       const next = Math.max(216, Math.min(380, origWidth + (ev.clientX - startX)));
       onUpdateWorkspace({ leftWidth: next });
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    bindCancelablePointerSession(window, onMove, () => onUpdateWorkspace({ leftWidth: origWidth }));
   };
 
   return (
@@ -223,7 +219,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             type="button"
             onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
             title={workspace.leftOpen ? 'Collapse navigation to icons' : 'Expand navigation'}
-            className="w-full rounded-lg px-2 py-1.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white flex items-center gap-2 cursor-pointer"
+            className="w-full min-h-[44px] min-w-[44px] rounded-lg px-2 py-2 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white flex items-center gap-2 cursor-pointer"
           >
             <PanelLeftClose className="w-3.5 h-3.5 shrink-0" />
             {workspace.leftOpen && <span className="truncate">Collapse</span>}
