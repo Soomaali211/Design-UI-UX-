@@ -459,11 +459,15 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const idx = present.pages.length;
       const name = action.name?.trim() || `Page ${idx + 1}`;
       const tpl = action.template || 'saas_landing';
+      const requestedParent = action.parentId !== undefined ? action.parentId : present.pages[0]?.id || null;
+      const parentId = requestedParent && present.pages.some((page) => page.id === requestedParent)
+        ? requestedParent
+        : null;
       const newPage: SitemapPage = {
         id: uid('page'),
         name,
         slug: '/' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        parentId: action.parentId !== undefined ? action.parentId : present.pages[0]?.id || null,
+        parentId,
         order: idx,
         showInNav: true,
         description: `${name} page`,
@@ -482,6 +486,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'UPDATE_PAGE': {
+      if (!present.pages.some((page) => page.id === action.pageId)) return state;
       const updated = present.pages.map((p) => (p.id === action.pageId ? { ...p, ...action.patch } : p));
       const needsNavSync = action.patch.name !== undefined || action.patch.showInNav !== undefined || action.patch.order !== undefined;
       const nextPages = needsNavSync ? syncNavAcrossPages(updated) : updated;
@@ -522,7 +527,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'DELETE_PAGE': {
-      if (present.pages.length <= 1) return state;
+      if (present.pages.length <= 1 || !present.pages.some((page) => page.id === action.pageId)) return state;
       const remaining = present.pages
         .filter((p) => p.id !== action.pageId)
         .map((p) => ({
@@ -536,7 +541,11 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'TOGGLE_PAGE_LINK': {
-      if (action.fromPageId === action.toPageId) return state;
+      if (
+        action.fromPageId === action.toPageId ||
+        !present.pages.some((page) => page.id === action.fromPageId) ||
+        !present.pages.some((page) => page.id === action.toPageId)
+      ) return state;
       const nextPages = present.pages.map((p) => {
         if (p.id !== action.fromPageId) return p;
         const exists = p.linksTo.includes(action.toPageId);
@@ -549,6 +558,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'APPLY_WIREFRAME_TEMPLATE': {
+      if (!present.pages.some((page) => page.id === action.pageId)) return state;
       const elems = buildWireframeTemplateElements(action.templateId, present.designSystem);
       const nextPages = present.pages.map((p) =>
         p.id === action.pageId ? { ...p, wireframeTemplate: action.templateId, elements: elems } : p
