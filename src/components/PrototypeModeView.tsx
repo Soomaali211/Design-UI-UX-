@@ -62,7 +62,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
         <p className="max-w-sm text-xs text-slate-400">
           Return to the editor and add a page before starting the prototype.
         </p>
-        <button
+        <button data-touch-target
           type="button"
           onClick={onExitToDesign}
           className="min-h-[44px] px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium"
@@ -119,7 +119,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
       <div className="min-h-12 bg-slate-950 border-b border-slate-800 px-2 sm:px-4 py-1 flex flex-wrap items-center justify-between gap-2 text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {historyTrail.length > 1 && (
-            <button
+            <button data-touch-target
               type="button"
               onClick={navigateBack}
               className="min-h-[44px] min-w-[44px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1 shrink-0"
@@ -142,7 +142,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
               return (
                 <React.Fragment key={`${pid}-${idx}`}>
                   {idx > 0 && <span className="text-slate-600">→</span>}
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => navigateTo(pid)}
                     className={`min-h-[44px] px-2 hover:text-white ${idx === historyTrail.length - 1 ? 'text-white font-semibold' : ''}`}
@@ -172,7 +172,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
 
           <div className="hidden sm:flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
             {project.pages.map((p) => (
-              <button
+              <button data-touch-target
                 key={p.id}
                 type="button"
                 onClick={() => navigateTo(p.id)}
@@ -186,7 +186,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => setViewport('mobile')}
               className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'mobile' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
@@ -194,7 +194,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             >
               <Smartphone className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => setViewport('tablet')}
               className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
@@ -202,7 +202,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             >
               <Tablet className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => setViewport('desktop')}
               className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
@@ -212,7 +212,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             </button>
           </div>
 
-          <button
+          <button data-touch-target
             type="button"
             onClick={onExitToDesign}
             className="min-h-[44px] px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200"
@@ -279,19 +279,19 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
                     <h3 className="font-display font-bold text-base">{modalElement.content.title}</h3>
                     <p className="text-xs text-slate-500 mt-1">{modalElement.content.body || 'Interactive modal dialog state.'}</p>
                   </div>
-                  <button type="button" onClick={() => setModalElement(null)} className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-slate-400 hover:text-slate-700">
+                  <button data-touch-target type="button" onClick={() => setModalElement(null)} className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-slate-400 hover:text-slate-700">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => setModalElement(null)}
                     className="min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => {
                       setModalElement(null);

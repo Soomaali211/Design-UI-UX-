@@ -105,12 +105,14 @@ Refine or replace individual surfaces only where the defect audit identifies a c
 
 ## Regression-test policy
 
-For each defect:
-1. Add a test that fails for the defect when practical.
-2. Implement the smallest reliable fix.
-3. Run the focused test and complete unit suite.
-4. Run typecheck, production build and Android debug compilation.
-5. Check neighboring features for regressions.
+For each confirmed defect, add a focused regression test and implement the smallest reliable fix. Batch related changes across the full audit rather than opening a separate pull request for each defect.
+
+At the consolidated checkpoint, run one complete verification pass:
+1. All focused regression tests and the full unit suite.
+2. TypeScript typecheck and synchronized-version check.
+3. Production web and Electron builds.
+4. Capacitor Android sync and Android debug APK compilation.
+5. Review all changed files and neighboring workflows together.
 
 Do not treat a passing build as proof of correct touch behavior; real Android device verification remains mandatory before release.
 
@@ -120,7 +122,7 @@ Do not treat a passing build as proof of correct touch behavior; real Android de
 - Do not silently delete or migrate project records.
 - Keep application ID `com.formastudio.app` and existing signing identity stable.
 - Audit all imports and runtime references before removing legacy modules or dependencies.
-- Keep PR #6 Draft and unmerged until explicitly approved.
+- PR #6 was explicitly approved and merged into `main` on 2026-12-16. Continue follow-up work on a new branch and submit a new pull request for review.
 - Do not publish a release APK without explicit approval.
 
 ## Acceptance criteria

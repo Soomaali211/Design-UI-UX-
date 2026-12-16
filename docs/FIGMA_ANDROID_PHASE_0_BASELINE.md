@@ -65,7 +65,7 @@ Priority defect areas:
 - Do not change IndexedDB schema, project IDs, application ID, signing configuration, release assets, or `main` as part of defect fixes unless a separately reviewed change proves it necessary.
 - When a persistence defect requires a schema or migration change, first build copied fixtures, deterministic migration tests, and a verified backup/restore path.
 - Do not remove Code/GIS/Electron-related files or dependencies until a repository-wide import, build-script, workflow, and runtime reference audit proves they are unused and the removal is scoped to the Android-only product.
-- Keep PR #6 as the review boundary. No merge or APK publication without explicit approval.
+- PR #6 was explicitly approved and merged into `main` on 2026-12-16. Continue remediation on a new branch and submit one consolidated PR for review. No APK publication without explicit approval.
 
 ## Quality gates
 
@@ -82,8 +82,15 @@ Before release:
 - real-device Android portrait/landscape, touch, keyboard, Back navigation, and persistence checks;
 - explicit user approval.
 
-## Current verified checkpoint
+## Current verified checkpoint — post-merge (2026-12-16)
 
-Commit `ad60028ae9d88fb0f2656f9d1a0aebe63977e198` on PR #6 has a successful CI run (`49892138145`): TypeScript typecheck, unit tests, web/Electron bundle, Capacitor sync, and Android debug APK compilation all passed.
+PR #6 was explicitly approved and merged into `main`.
+- Merge commit: `4c22b657bdc005eac6a0c610162fcc66a34786bc`
+- PR head: `dd4a5c72aa3656e27742b373652e7d7715643e12`
+- GitHub Actions run: `49898787923` — completed successfully.
+- TypeScript, unit tests, web/Electron bundle: PASS.
+- Capacitor Android sync and Android debug APK compilation: PASS.
 
-This confirms automated build health for that commit; it does not replace real-device testing. PR #6 remains Draft and unmerged. The current work should continue from this checkpoint with targeted defect removal and regression coverage.
+The successful automated build is not a substitute for real-device Android verification. Portrait/landscape, touch gestures, keyboard, system Back, safe areas and storage round trips remain device-QA acceptance checks. No new signed Release APK has been published. Application ID `com.formastudio.app`, existing signing identity and user project data remain protected.
+
+The consolidated defect-remediation branch is `fix/consolidated-defect-remediation`. All verified fixes and regression tests will be grouped into one review PR. Do not merge or publish a Release APK without the required approval.

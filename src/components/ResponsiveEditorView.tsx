@@ -79,7 +79,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
               ).message}
             </div>
             {bp !== 'desktop' && (
-              <button
+              <button data-touch-target
                 type="button"
                 onClick={() =>
                   dispatch({
@@ -115,9 +115,19 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
               return (
                 <div
                   key={el.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSel}
+                  aria-label={`Select ${el.name} in ${label} preview`}
                   onClick={() => setSelectedElId(el.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedElId(el.id);
+                    }
+                  }}
                   style={{ minHeight: Math.min(240, el.frame.height) }}
-                  className={`cursor-pointer transition-all rounded-lg ${
+                  className={`cursor-pointer transition-all rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                     isSel ? 'ring-2 ring-blue-600' : 'hover:ring-1 hover:ring-blue-400'
                   }`}
                 >
@@ -346,7 +356,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
         </div>
 
         <div className="p-4 border-t border-slate-200 bg-slate-50 shrink-0">
-          <button
+          <button data-touch-target
             type="button"
             onClick={onContinueToPrototype}
             className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
@@ -372,7 +382,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
                 { id: 'mobile', label: 'Mobile' },
               ] as const
             ).map((opt) => (
-              <button
+              <button data-touch-target
                 key={opt.id}
                 type="button"
                 onClick={() => setViewMode(opt.id)}

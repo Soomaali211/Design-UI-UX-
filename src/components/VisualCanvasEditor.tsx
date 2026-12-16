@@ -668,7 +668,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         />
 
         {workspaceLayout.mode !== 'wide' && (workspace.leftOpen || workspace.rightOpen) && (
-          <button
+          <button data-touch-target
             type="button"
             aria-label="Close side panels"
             onClick={() => onUpdateWorkspace({ leftOpen: false, rightOpen: false })}
@@ -685,7 +685,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                 <span className="font-semibold text-slate-800">
                   Responsive Preview · {activePage.name}
                 </span>
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => onUpdateWorkspace({ previewMode: 'canvas' })}
                   className="px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
@@ -741,7 +741,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   {/* Inline Visual Look | Wireframe Toggle (preserves screen/zoom/selection) */}
                   <div className="flex items-center p-0.5 rounded-md bg-slate-100 border border-slate-200">
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => onUpdateWorkspace({ canvasMode: 'design' })}
                       className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
@@ -752,7 +752,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                     >
                       Visual Look
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => onUpdateWorkspace({ canvasMode: 'wireframe' })}
                       className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
@@ -765,7 +765,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                     </button>
                   </div>
 
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => {
                       dispatch({ type: 'CLEAR_SELECTION' });
@@ -785,7 +785,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                     Selected: {selectedElements.length > 1 ? `${selectedElements.length} elements` : selectedElements[0].name}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => dispatch({ type: 'DUPLICATE_SELECTED' })}
                       className="px-2.5 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-[11px] font-medium text-slate-800 flex items-center gap-1"
@@ -793,21 +793,21 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                       <CopyPlus className="w-3 h-3 text-blue-600" />
                       <span>Duplicate</span>
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => dispatch({ type: 'ALIGN_SELECTED', alignment: 'center' })}
                       className="px-2.5 py-0.5 rounded bg-white border border-blue-200 hover:bg-blue-100 text-[11px] font-medium text-slate-800"
                     >
                       Center
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => dispatch({ type: 'DELETE_SELECTED' })}
                       className="px-2.5 py-0.5 rounded bg-white border border-red-200 hover:bg-red-50 text-[11px] font-medium text-red-600"
                     >
                       Delete
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => {
                         dispatch({ type: 'CLEAR_SELECTION' });
@@ -969,7 +969,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                       { id: 'storefront', label: 'Storefront' },
                                     ] as const
                                   ).map((tpl) => (
-                                    <button
+                                    <button data-touch-target
                                       key={tpl.id}
                                       type="button"
                                       onClick={() =>
@@ -1051,7 +1051,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                           cursor: `${dir}-resize`,
                                         };
                                         return (
-                                          <button
+                                          <button data-touch-target
                                             key={dir}
                                             type="button"
                                             aria-label={`Resize ${el.name} from ${dir.toUpperCase()} handle`}
@@ -1106,7 +1106,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                               }}
                               className="absolute z-40 -translate-x-1/2 -translate-y-1/2"
                             >
-                              <button
+                              <button data-touch-target
                                 type="button"
                                 className={`w-7 h-7 rounded-full shadow-md border-2 border-white flex items-center justify-center text-[11px] font-bold cursor-pointer ${
                                   c.resolved ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'
@@ -1123,7 +1123,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                 >
                                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                                     <span className="font-semibold text-slate-800">{c.author}</span>
-                                    <button
+                                    <button data-touch-target
                                       type="button"
                                       onClick={() => setOpenCommentId(null)}
                                       className="text-slate-400 hover:text-slate-700"
@@ -1133,7 +1133,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                   </div>
                                   <p className="text-slate-800 leading-snug">{c.text}</p>
                                   <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                                    <button
+                                    <button data-touch-target
                                       type="button"
                                       onClick={() =>
                                         dispatch({
@@ -1147,7 +1147,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                       <Check className="w-3 h-3" />
                                       <span>{c.resolved ? 'Reopen' : 'Resolve'}</span>
                                     </button>
-                                    <button
+                                    <button data-touch-target
                                       type="button"
                                       onClick={() => {
                                         dispatch({ type: 'DELETE_COMMENT', commentId: c.id });
@@ -1185,14 +1185,14 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                 className="w-full px-2 py-1.5 border border-slate-300 rounded text-xs"
                               />
                               <div className="flex justify-end gap-1.5">
-                                <button
+                                <button data-touch-target
                                   type="button"
                                   onClick={() => setDraftComment(null)}
                                   className="px-2 py-1 text-[11px] text-slate-600"
                                 >
                                   Cancel
                                 </button>
-                                <button
+                                <button data-touch-target
                                   type="button"
                                   onClick={() => {
                                     if (draftComment.text.trim()) {
@@ -1276,7 +1276,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                 ? 'Fullscreen Wireframe Designer'
                 : `Fullscreen Pages Overview · ${project.metadata.name}`}
             </span>
-            <button
+            <button data-touch-target
               type="button"
               onClick={() => onUpdateWorkspace({ bottomFullscreen: 'none' })}
               className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
@@ -1340,7 +1340,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                         Click any screen to open it directly on the Canvas, or add and duplicate screens here.
                       </p>
                     </div>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => dispatch({ type: 'ADD_PAGE', name: `Screen ${project.pages.length + 1}` })}
                       className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5"
@@ -1372,7 +1372,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                           </div>
                           <p className="text-xs text-slate-600 line-clamp-2">{pg.description}</p>
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                            <button
+                            <button data-touch-target
                               type="button"
                               onClick={() => {
                                 dispatch({ type: 'SET_ACTIVE_PAGE', pageId: pg.id });
@@ -1383,7 +1383,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                               Open in Canvas
                             </button>
                             <div className="flex items-center gap-1">
-                              <button
+                              <button data-touch-target
                                 type="button"
                                 onClick={() => dispatch({ type: 'DUPLICATE_PAGE', pageId: pg.id })}
                                 className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-600"
@@ -1392,7 +1392,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                                 <CopyPlus className="w-3.5 h-3.5" />
                               </button>
                               {project.pages.length > 1 && (
-                                <button
+                                <button data-touch-target
                                   type="button"
                                   onClick={() => dispatch({ type: 'DELETE_PAGE', pageId: pg.id })}
                                   className="p-1.5 rounded border border-slate-200 hover:bg-red-50 text-red-600"

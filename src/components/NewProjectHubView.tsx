@@ -448,7 +448,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
+              <button data-touch-target
                 type="button"
                 onClick={() => {
                   setTemplate('code');
@@ -464,7 +464,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <span>Import Existing Code</span>
               </button>
               {savedProjects.length > 0 && (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={onResumeCurrentCanvas}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
@@ -473,7 +473,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 </button>
               )}
               {onOpenSettings && (
-                <button
+                <button data-touch-target
                   type="button"
                   onClick={() => onOpenSettings('application')}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
@@ -529,7 +529,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 const isGisCard = item.id === 'gis';
                 const isCodeCard = item.id === 'code';
                 return (
-                  <button
+                  <button data-touch-target
                     key={item.id}
                     type="button"
                     onClick={() => {
@@ -625,7 +625,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
 
               {/* Primary Upload Actions */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
+                <button data-touch-target
                   type="button"
                   disabled={importingCode}
                   onClick={() => void handleZipButtonClick()}
@@ -638,7 +638,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                   <p className="text-[10px] text-slate-500 mt-1">Extract full repository archive</p>
                 </button>
 
-                <button
+                <button data-touch-target
                   type="button"
                   disabled={importingCode}
                   onClick={() => void handleFolderButtonClick()}
@@ -651,7 +651,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                   <p className="text-[10px] text-slate-500 mt-1">Keep full nested subdirectories</p>
                 </button>
 
-                <button
+                <button data-touch-target
                   type="button"
                   disabled={importingCode}
                   onClick={() => filesInputRef.current?.click()}
@@ -679,7 +679,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                     placeholder="https://github.com/owner/repository"
                     className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
-                  <button
+                  <button data-touch-target
                     type="button"
                     disabled={importingCode}
                     onClick={() => void handleGitCloneImport()}
@@ -698,7 +698,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   {SAMPLE_CODE_PROJECTS.map((sample) => (
-                    <button
+                    <button data-touch-target
                       key={sample.id}
                       type="button"
                       onClick={() => handleLoadSampleCodebase(sample.id)}
@@ -787,7 +787,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <span className="text-[11px] font-semibold text-slate-800 block">GIS Application Type</span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {GIS_APPLICATION_TYPES.map((gt) => (
-                    <button
+                    <button data-touch-target
                       key={gt.id}
                       type="button"
                       onClick={() => handleGisTypeSelect(gt.id)}
@@ -809,7 +809,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <span className="text-[11px] font-semibold text-slate-800 block">Map Workspace Layout</span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   {GIS_MAP_LAYOUTS.map((ly) => (
-                    <button
+                    <button data-touch-target
                       key={ly.id}
                       type="button"
                       onClick={() => setMapLayout(ly.id)}
@@ -910,14 +910,14 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-slate-800">GIS Capabilities</span>
                   <div className="flex items-center gap-2 text-[10px]">
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => setEnabledGISFeatures([...DEFAULT_GIS_CAPABILITIES])}
                       className="font-semibold text-teal-700 hover:underline"
                     >
                       Enable All
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() =>
                         setEnabledGISFeatures(['layer_management', 'spatial_search', 'attribute_tables'])
@@ -963,7 +963,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <span className="text-xs font-semibold text-slate-800 block">Target Platform</span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {PLATFORM_OPTIONS.map((p) => (
-                    <button
+                    <button data-touch-target
                       key={p.id}
                       type="button"
                       onClick={() => handlePlatformSelect(p.id)}
@@ -982,7 +982,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
               <div className="sm:col-span-5 space-y-1.5">
                 <span className="text-xs font-semibold text-slate-800 block">Screen Orientation</span>
                 <div className="grid grid-cols-2 gap-1.5">
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => setOrientation('landscape')}
                     className={`py-2 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
@@ -994,7 +994,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                     <RectangleHorizontal className="w-3.5 h-3.5" />
                     <span>Landscape</span>
                   </button>
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => setOrientation('portrait')}
                     className={`py-2 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 ${
@@ -1035,7 +1035,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                     },
                   ] as const
                 ).map((sp) => (
-                  <button
+                  <button data-touch-target
                     key={sp.id}
                     type="button"
                     onClick={() => setStartingPoint(sp.id)}
@@ -1113,7 +1113,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                 <div>
                   <span className="block text-[11px] font-semibold text-slate-700 mb-1">Theme</span>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => setThemeMode('light')}
                       className={`py-2 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1 ${
@@ -1125,7 +1125,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                       <Sun className="w-3.5 h-3.5" />
                       <span>Light</span>
                     </button>
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => setThemeMode('dark')}
                       className={`py-2 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1 ${
@@ -1144,7 +1144,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-[11px] font-semibold text-slate-700 mr-1">Primary Color:</span>
                 {ACCENT_SWATCHES.map((sw) => (
-                  <button
+                  <button data-touch-target
                     key={sw.color}
                     type="button"
                     onClick={() => setPrimaryColor(sw.color)}
@@ -1168,7 +1168,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
 
           {/* Launch Directly into Canvas */}
           <div className="pt-3 border-t border-slate-200">
-            <button
+            <button data-touch-target
               type="submit"
               className={`w-full py-3 px-5 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer ${
                 isCodeSelected ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'
@@ -1587,7 +1587,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                       }}
                       className="hidden"
                     />
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => crossPlatformImportRef.current?.click()}
                       className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
@@ -1597,7 +1597,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                   </>
                 )}
                 {onOpenSettings && (
-                  <button
+                  <button data-touch-target
                     type="button"
                     onClick={() => onOpenSettings('storage')}
                     className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-blue-600 cursor-pointer"
@@ -1624,7 +1624,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                       p.id === activeProjectId ? 'border-blue-500 bg-blue-50/60' : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <button
+                    <button data-touch-target
                       type="button"
                       onClick={() => onOpenExistingProject(p.id)}
                       className="flex-1 text-left min-w-0"
@@ -1635,7 +1635,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                       </div>
                     </button>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
+                      <button data-touch-target
                         type="button"
                         onClick={() => onOpenExistingProject(p.id)}
                         className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold"
@@ -1643,7 +1643,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                         Open
                       </button>
                       {savedProjects.length > 1 && p.id !== activeProjectId && (
-                        <button
+                        <button data-touch-target
                           type="button"
                           onClick={() => onDeleteSavedProject(p.id)}
                           title="Delete project"

@@ -112,7 +112,7 @@ export const HelpHint: React.FC<HelpHintProps> = ({ helpId, className = '' }) =>
 
   return (
     <>
-      <button
+      <button data-touch-target
         ref={buttonRef}
         type="button"
         aria-label={`Help: ${entry.englishLabel}`}
@@ -172,7 +172,7 @@ export const HelpHint: React.FC<HelpHintProps> = ({ helpId, className = '' }) =>
                     : 'Workflow Guide · Hagaha Tallaabada'}
                 </div>
               </div>
-              <button
+              <button data-touch-target
                 type="button"
                 aria-label="Close help"
                 onClick={() => setOpen(false)}
@@ -219,7 +219,7 @@ export const HelpHint: React.FC<HelpHintProps> = ({ helpId, className = '' }) =>
                   const rel = getContextualHelp(rid);
                   if (!rel) return null;
                   return (
-                    <button
+                    <button data-touch-target
                       key={rid}
                       type="button"
                       onClick={() => setActiveId(rid)}
