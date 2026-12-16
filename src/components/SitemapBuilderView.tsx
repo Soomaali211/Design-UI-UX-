@@ -167,13 +167,21 @@ export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
               return (
                 <div
                   key={pg.id}
-                  onClick={() => onSelectPage(pg.id)}
-                  className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
+                  role="group"
+                  aria-label={`Page actions for ${pg.name}`}
+                  className={`p-2.5 rounded-xl border transition-all ${
                     selected ? 'border-blue-600 bg-blue-50/60' : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 truncate">{pg.name}</span>
+                    <button data-touch-target
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelectPage(pg.id)}
+                      className="min-w-0 flex-1 text-left text-xs font-semibold text-slate-900 truncate"
+                    >
+                      {pg.name}
+                    </button>
                     <div className="flex items-center gap-1 shrink-0">
                       <button data-touch-target
                         type="button"
@@ -358,7 +366,14 @@ export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-xs text-slate-900 truncate">{page.name}</span>
+                  <button data-touch-target
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectPage(page.id)}
+                    className="min-w-0 flex-1 text-left font-display font-bold text-xs text-slate-900 truncate"
+                  >
+                    {page.name}
+                  </button>
                   <span className="text-[10px] font-mono text-slate-500 tabular-nums">{page.elements.length} el</span>
                 </div>
                 <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">{page.slug}</div>
