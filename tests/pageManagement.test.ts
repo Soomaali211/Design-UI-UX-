@@ -130,3 +130,49 @@ test('switching to an unknown page is a no-op', () => {
   const next = studioReducer(state, { type: 'SET_ACTIVE_PAGE', pageId: 'missing-page' });
   assert.equal(next, state);
 });
+
+test('invalid page links and deletions are safe no-ops', () => {
+  const state = createState();
+  const missingLink = studioReducer(state, {
+    type: 'TOGGLE_PAGE_LINK',
+    fromPageId: state.present.pages[0].id,
+    toPageId: 'missing-page',
+  });
+  const missingSource = studioReducer(state, {
+    type: 'TOGGLE_PAGE_LINK',
+    fromPageId: 'missing-page',
+    toPageId: state.present.pages[0].id,
+  });
+  const missingDelete = studioReducer(state, { type: 'DELETE_PAGE', pageId: 'missing-page' });
+
+  assert.equal(missingLink, state);
+  assert.equal(missingSource, state);
+  assert.equal(missingDelete, state);
+});
+
+test('adding a page with an unknown parent does not create a dangling hierarchy reference', () => {
+  const state = createState();
+  const next = studioReducer(state, {
+    type: 'ADD_PAGE',
+    name: 'Orphan-safe page',
+    parentId: 'missing-parent',
+  });
+  const added = next.present.pages.find((page) => page.id === next.present.activePageId)!;
+
+  assert.equal(added.parentId, null);
+  assert.equal(next.present.pages.length, state.present.pages.length + 1);
+});
+
+test('updating or templating an unknown page does not create undo history', () => {
+  const state = createState();
+  assert.equal(studioReducer(state, {
+    type: 'UPDATE_PAGE',
+    pageId: 'missing-page',
+    patch: { name: 'Ghost page' },
+  }), state);
+  assert.equal(studioReducer(state, {
+    type: 'APPLY_WIREFRAME_TEMPLATE',
+    pageId: 'missing-page',
+    templateId: 'blank',
+  }), state);
+});
