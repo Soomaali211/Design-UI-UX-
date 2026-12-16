@@ -3,6 +3,7 @@ import { ArrowLeft, Monitor, Play, Smartphone, Tablet, X } from 'lucide-react';
 import { BreakpointMode, CanvasElement, ProjectState } from '../types/studio';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { HelpHint } from './HelpHint';
+import { appendPrototypeHistory, prunePrototypeHistory } from '../utils/prototypeHistory';
 
 interface PrototypeModeViewProps {
   project: ProjectState;
@@ -42,9 +43,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
     }
 
     setHistoryTrail((previous) => {
-      const validTrail = previous.filter((id) => validIds.has(id));
-      if (validTrail[validTrail.length - 1] !== currentPageId) validTrail.push(currentPageId);
-      const nextTrail = validTrail.slice(-6);
+      const nextTrail = prunePrototypeHistory(previous, validIds, currentPageId);
       return nextTrail.length === previous.length && nextTrail.every((id, index) => id === previous[index])
         ? previous
         : nextTrail;
@@ -55,9 +54,10 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
   const isDark = project.designSystem.themeMode === 'dark' || project.designSystem.visualStyles.includes('dark_ui');
 
   const navigateTo = (pageId: string) => {
-    if (!project.pages.some((p) => p.id === pageId)) return;
+    if (!project.pages.some((p) => p.id === pageId) || pageId === currentPageId) return;
     setCurrentPageId(pageId);
-    setHistoryTrail((prev) => [...prev.slice(-5), pageId]);
+    setHistoryTrail((prev) => appendPrototypeHistory(prev, pageId));
+    setModalElement(null);
     onMarkTested();
   };
 
@@ -175,7 +175,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             <button
               type="button"
               onClick={() => setViewport('tablet')}
-              className={`p-1.5 rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'tablet' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
               title="Tablet 768px"
             >
               <Tablet className="w-3.5 h-3.5" />
@@ -183,7 +183,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
             <button
               type="button"
               onClick={() => setViewport('desktop')}
-              className={`p-1.5 rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
+              className={`min-h-[44px] min-w-[44px] p-1.5 flex items-center justify-center rounded ${viewport === 'desktop' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}
               title="Desktop 1120px"
             >
               <Monitor className="w-3.5 h-3.5" />
