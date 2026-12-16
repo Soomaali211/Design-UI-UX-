@@ -356,7 +356,6 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
     }
 
     if (panStartRef.current) {
-    if (panStartRef.current) {
       const dx = e.clientX - panStartRef.current.clientX;
       const dy = e.clientY - panStartRef.current.clientY;
       onUpdateWorkspace({
@@ -446,6 +445,15 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
       dragInfo.current = null;
       setGuides({ x: null, y: null });
     }
+  };
+
+  const onCanvasPointerCancel = () => {
+    if (selectionStartRef.current) {
+      selectionStartRef.current = null;
+      setSelectionRect(null);
+      suppressArtboardClickRef.current = false;
+    }
+    onCanvasPointerUp();
   };
 
   const handleArtboardClick = (e: React.MouseEvent) => {
@@ -761,8 +769,12 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                 onPointerDown={onViewportPointerDown}
                 onPointerMove={onCanvasPointerMove}
                 onPointerUp={onCanvasPointerUp}
-                onPointerCancel={onCanvasPointerUp}
+                onPointerCancel={onCanvasPointerCancel}
                 onClick={() => {
+                  if (suppressArtboardClickRef.current) {
+                    suppressArtboardClickRef.current = false;
+                    return;
+                  }
                   if (workspace.activeTool === 'select' || workspace.activeTool === 'move') {
                     dispatch({ type: 'CLEAR_SELECTION' });
                     onUpdateWorkspace({ selectionTarget: 'canvas' });
@@ -922,7 +934,7 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
                           {selectionRect && (selectionRect.width >= 4 || selectionRect.height >= 4) && (
                             <div
                               aria-hidden="true"
-                              className="absolute z-20 border border-blue-500 bg-blue-500/10 pointer-events-none"
+                              className="absolute z-[9999] border border-blue-500 bg-blue-500/10 pointer-events-none"
                               style={{ left: selectionRect.x, top: selectionRect.y, width: selectionRect.width, height: selectionRect.height }}
                             />
                           )}
