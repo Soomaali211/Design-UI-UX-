@@ -118,7 +118,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
           <button
             type="button"
             onClick={() => handleTabClick('pages')}
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
               workspace.bottomOpen && workspace.bottomTab === 'pages'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-700 hover:bg-slate-200/70'
@@ -131,7 +131,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
           <button
             type="button"
             onClick={() => handleTabClick('wireframes')}
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
               workspace.bottomOpen && workspace.bottomTab === 'wireframes'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-700 hover:bg-slate-200/70'
@@ -144,7 +144,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
           <button
             type="button"
             onClick={() => handleTabClick('user_flow')}
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
               workspace.bottomOpen && workspace.bottomTab === 'user_flow'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-700 hover:bg-slate-200/70'
