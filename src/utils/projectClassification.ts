@@ -1,5 +1,3 @@
-import type { ProjectState } from '../types/studio';
-
 export type ProjectKind = 'ui' | 'gis' | 'code' | 'mixed' | 'unclassified';
 
 export interface ProjectClassification {
@@ -109,6 +107,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
     return {
       kind: 'gis',
       isUiDesignProject: false,
+      containsUiDesignData: false,
       hasUiDocument,
       hasGisPayload,
       hasCodePayload,
@@ -120,6 +119,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
     return {
       kind: 'code',
       isUiDesignProject: false,
+      containsUiDesignData: false,
       hasUiDocument,
       hasGisPayload,
       hasCodePayload,
@@ -130,6 +130,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
   return {
     kind: 'unclassified',
     isUiDesignProject: false,
+    containsUiDesignData: false,
     hasUiDocument,
     hasGisPayload,
     hasCodePayload,
@@ -137,7 +138,7 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
   };
 }
 
-/** Type-narrowing helper for records already validated by classifyProjectRecord. */
-export function isUiDesignProject(value: unknown): value is ProjectState {
+/** Returns true only for pure UI projects; mixed records need migration review. */
+export function isPureUiDesignProject(value: unknown): boolean {
   return classifyProjectRecord(value).isUiDesignProject;
 }
