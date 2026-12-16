@@ -65,6 +65,7 @@ export default function App() {
     createInitialUpdateState(RELEASE_CONFIG.version)
   );
   const [saveFlash, setSaveFlash] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const hydratedRef = useRef(false);
 
   const project = history.present;
@@ -172,11 +173,13 @@ export default function App() {
     try {
       await saveProjectPersistent(project);
       await refreshSavedProjects();
+      setSaveError(false);
       setSaveFlash(true);
       setTimeout(() => setSaveFlash(false), 1600);
     } catch {
-      // Do not display "Saved" when every available storage backend failed.
+      // Never report success when every available storage backend failed.
       setSaveFlash(false);
+      setSaveError(true);
     }
   };
 
@@ -242,6 +245,23 @@ export default function App() {
   return (
     <div className="app-viewport flex flex-col overflow-hidden bg-slate-100 text-slate-900">
       <main className="flex-1 min-h-0 overflow-hidden relative">
+        {saveError && (
+          <div
+            role="alert"
+            className="absolute top-3 left-3 right-3 z-[70] mx-auto max-w-xl rounded-lg border border-red-200 bg-white px-3 py-2 shadow-lg flex items-center justify-between gap-3"
+          >
+            <span className="text-xs font-medium text-red-700">
+              Project could not be saved. Check device storage and try again.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleManualSave()}
+              className="min-h-[44px] shrink-0 rounded-md bg-red-600 px-3 text-xs font-semibold text-white"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {screen === 'new_project' ? (
           <NewProjectHubView
             activeProjectId={project.metadata.id}
