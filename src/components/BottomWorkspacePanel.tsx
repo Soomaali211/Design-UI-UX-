@@ -24,6 +24,7 @@ import {
 } from '../types/studio';
 import { StudioAction } from '../utils/studioReducer';
 import { PanelPresentation } from '../utils/workspaceLayout';
+import { bindCancelablePointerSession } from '../utils/pointerSession';
 
 interface BottomWorkspacePanelProps {
   presentation: PanelPresentation;
@@ -74,12 +75,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
       const next = Math.max(132, Math.min(420, orig - (ev.clientY - startY)));
       onUpdateWorkspace({ bottomHeight: next });
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    bindCancelablePointerSession(window, onMove, () => onUpdateWorkspace({ bottomHeight: orig }));
   };
 
   const flowEdges: { from: SitemapPage; to: SitemapPage; kind: 'hierarchy' | 'flow' }[] = [];
@@ -108,8 +104,13 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
         <div
           onPointerDown={startResizeBottom}
           title="Drag to resize bottom workspace"
-          className="h-1.5 cursor-row-resize hover:bg-blue-500/40 transition-colors bg-transparent"
-        />
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize bottom workspace"
+          className="h-11 cursor-row-resize hover:bg-blue-500/10 transition-colors bg-transparent flex items-center justify-center touch-none"
+        >
+          <div className="w-12 h-1.5 rounded-full bg-slate-300" />
+        </div>
       )}
 
       {/* Dock Header Bar */}
