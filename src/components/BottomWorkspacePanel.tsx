@@ -399,17 +399,23 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
                       {orderedWireframeElements.map((el, idx) => (
                         <div
                           key={el.id}
-                          onClick={() => dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id] })}
-                          className={`px-2.5 py-1.5 rounded-lg border border-dashed flex items-center justify-between gap-2 cursor-pointer ${
+                          role="group"
+                          aria-label={`Wireframe actions for ${el.name}`}
+                          className={`px-2.5 py-1.5 rounded-lg border border-dashed flex items-center justify-between gap-2 ${
                             selectedIds.includes(el.id)
                               ? 'border-blue-600 bg-blue-50/70'
                               : 'border-slate-300 bg-slate-50 hover:bg-white'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-900 truncate">
+                          <div className="min-w-0 flex-1">
+                            <button data-touch-target
+                              type="button"
+                              aria-pressed={selectedIds.includes(el.id)}
+                              onClick={() => dispatch({ type: 'SELECT_ELEMENTS', ids: [el.id] })}
+                              className="w-full text-left text-xs font-semibold text-slate-900 truncate"
+                            >
                               {idx + 1}. {el.name}
-                            </div>
+                            </button>
                             <div className="text-[10px] font-mono text-slate-500 tabular-nums">
                               {el.type} · {el.frame.width}×{el.frame.height}
                             </div>
