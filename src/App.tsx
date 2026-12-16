@@ -212,7 +212,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-slate-100 text-slate-900">
+    <div className="app-viewport flex flex-col overflow-hidden bg-slate-100 text-slate-900">
       <main className="flex-1 min-h-0 overflow-hidden relative">
         {screen === 'new_project' ? (
           <NewProjectHubView
