@@ -418,7 +418,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                               dispatch({ type: 'LAYER_ORDER', id: el.id, direction: 'forward' });
                             }}
                             title="Bring forward"
-                            className="p-1 text-slate-400 hover:text-slate-800"
+                            className="min-h-[44px] min-w-[44px] p-1 flex items-center justify-center text-slate-400 hover:text-slate-800"
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
