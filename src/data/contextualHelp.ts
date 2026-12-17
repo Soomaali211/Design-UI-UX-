@@ -367,6 +367,36 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     whyItMatters: 'Waxay xogta goobaha u beddeshaa khariidad la fahmi karo oo la falanqayn karo.',
     relatedIds: ['layers_panel', 'workflow_responsive_testing'],
   },
+
+  prototype_mode: {
+    id: 'prototype_mode', englishLabel: 'Prototype Mode', level: 1, displayMode: 'popover',
+    whatItIs: 'Prototype Mode waa tijaabada tooska ah ee naqshaddaada; waxaad u adeegsan kartaa sidii app shaqaynaya.',
+    whatItDoes: 'Guji badhannada iyo qaybaha isdhexgalka, tijaabi u kala guurka bogagga, cabbirrada shaashadaha iyo overlays-ka.',
+    whyItMatters: 'Waxay kuu oggolaanaysaa inaad ogaato khaladaadka socodka isticmaalaha ka hor inta aan naqshadda loo gudbin horumarinta.',
+    relatedIds: ['workflow_prototype_mode', 'prototype_interaction'],
+  },
+  settings_modal: {
+    id: 'settings_modal', englishLabel: 'Settings', level: 1, displayMode: 'popover',
+    whatItIs: 'Settings waa dejimaha guud ee Forma Design Studio iyo maamulka xogta mashruuca.',
+    whatItDoes: 'Waxaad ka maamuli kartaa habdhaqanka app-ka, cusboonaysiinta, kaydinta iyo xogta ku saabsan nooca rakiban.',
+    whyItMatters: 'Waxay kaa caawisaa ilaalinta mashruuca iyo hubinta in app-ku yahay noocii ugu dambeeyay.',
+    relatedIds: ['workflow_approval_handoff'],
+  },
+  export_dialog: {
+    id: 'export_dialog', englishLabel: 'Export', level: 1, displayMode: 'popover',
+    whatItIs: 'Export waa habka aad naqshadda, bogagga, sawirrada ama Design Tokens uga soo saarto faylal la adeegsan karo.',
+    whatItDoes: 'Dooro waxa aad dhoofinayso, qaabka faylka iyo cabbirka, kadibna bilow Export si faylka loo diyaariyo.',
+    whyItMatters: 'Waxay kuu sahlaysaa inaad naqshadda la wadaagto ama u gudbiso marxaladda horumarinta.',
+    relatedIds: ['design_tokens', 'workflow_approval_handoff'],
+  },
+  project_hub: {
+    id: 'project_hub', englishLabel: 'Projects Hub', level: 1, displayMode: 'popover',
+    whatItIs: 'Projects Hub waa meesha laga bilaabo mashruuc cusub ama laga furo mashruuc hore.',
+    whatItDoes: 'Dooro template, platform, Design System iyo bilowga mashruuca; sidoo kale waxaad ka furi kartaa, nuqulan kartaa ama soo gelin kartaa mashruuc kaydsan.',
+    whyItMatters: 'Waxay kuu habaysaa bilowga shaqada si aad u doorato qaab ku habboon mashruucaaga.',
+    relatedIds: ['workflow_project_plan', 'workflow_sitemap', 'design_system'],
+  },
+
   code_studio: {
     id: 'code_studio', englishLabel: 'Code Studio', level: 1, displayMode: 'popover',
     whatItIs: 'Code Studio waa goobta lagu eego laguna maamulo koodhka mashruuca, laguna tijaabiyo muuqaalka app-ka.',
