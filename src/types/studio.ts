@@ -942,6 +942,8 @@ export interface ProjectState {
   prototypeStartPageId?: string;
   enabledLibraryIds?: string[];
   libraryLinks?: Record<string, LibraryLinkState>;
+  /** Original non-UI payloads retained when a mixed legacy record is opened in Canvas. */
+  legacyPayload?: { gis?: unknown; codeProject?: unknown };
   approval: ApprovalState;
 }
 
