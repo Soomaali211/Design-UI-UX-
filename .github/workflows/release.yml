@@ -37,30 +37,6 @@ jobs:
         run: npm run lockfile:check
       - run: npm ci --no-audit --no-fund
 
-      - name: Generate unique version for this main commit
-        id: meta
-        shell: bash
-        run: |
-          set -euo pipefail
-          BASE_VERSION=$(node -e "console.log(require('./version.json').version)")
-          BASE_CODE=$(node -e "console.log(require('./version.json').androidVersionCode)")
-          VERSION="${BASE_VERSION}-main.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
-          if (( VERSION_CODE <= BASE_CODE )); then
-            VERSION_CODE=$((BASE_CODE + GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT + 1))
-          fi
-
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const p = JSON.parse(fs.readFileSync("version.json", "utf8"));
-            p.version = process.env.VERSION;
-            p.androidVersionCode = Number(process.env.VERSION_CODE);
-            fs.writeFileSync("version.json", JSON.stringify(p, null, 2) + "\n");
-          ' 
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
-
       - name: Synchronize generated version files and export release metadata
         id: sync
         shell: bash
@@ -69,7 +45,7 @@ jobs:
           BASE_VERSION=$(node -e "console.log(require('./version.json').version)")
           BASE_CODE=$(node -e "console.log(require('./version.json').androidVersionCode)")
           # The unique version is derived from this workflow run, making every push/tag distinct.
-          VERSION="${BASE_VERSION%-main.*}-main.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          VERSION="${BASE_VERSION}-main.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
           if (( VERSION_CODE <= BASE_CODE )); then VERSION_CODE=$((BASE_CODE + 1)); fi
 
