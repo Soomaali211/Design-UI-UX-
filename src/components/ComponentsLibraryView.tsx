@@ -34,6 +34,7 @@ import {
   searchEnabledLibraryComponents,
 } from '../engine/LibraryManager';
 import { StudioAction } from '../utils/studioReducer';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface ComponentsLibraryViewProps {
   project: ProjectState;
@@ -159,6 +160,7 @@ export const ComponentsLibraryView: React.FC<ComponentsLibraryViewProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0 p-2.5 space-y-2.5">
+      <SomaliHelpText helpId="components_panel" />
       {/* Sub-navigation */}
       <div className="flex items-center gap-0.5 p-0.5 rounded bg-slate-100 border border-slate-200">
         {(
