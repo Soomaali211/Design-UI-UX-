@@ -404,6 +404,28 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     whyItMatters: 'Waxay isku xirtaa naqshadda iyo koodhka si aad u hubiso natiijada ka hor inta aan mashruuca la soo saarin.',
     relatedIds: ['workflow_approval_handoff', 'canvas_workspace'],
   },
+
+  workspace_bottom_panel: {
+    id: 'workspace_bottom_panel', englishLabel: 'Workspace Bottom Panel', level: 1, displayMode: 'popover',
+    whatItIs: 'Qaybtan hoose waxay maamushaa Pages, Wireframes iyo User Flow ee mashruuca.',
+    whatItDoes: 'U beddel tab-yada si aad bogag u abuurto, wireframe u habayso, ama xiriirka iyo socodka bogagga u qorshayso.',
+    whyItMatters: 'Waxay kuu sahlaysaa inaad qaab-dhismeedka app-ka iyo xiriirka bogaggiisa meel keliya ka maamusho.',
+    relatedIds: ['workflow_sitemap', 'workflow_wireframe'],
+  },
+  code_bottom_panel: {
+    id: 'code_bottom_panel', englishLabel: 'Code Runtime Panel', level: 1, displayMode: 'popover',
+    whatItIs: 'Qaybtan hoose ee Code Studio waxay soo bandhigtaa natiijada dhismaha, Console, Terminal iyo tijaabooyinka muuqaalka.',
+    whatItDoes: 'Dooro tab si aad u aragto khaladaadka, fariimaha Console-ka, amarrada Terminal-ka ama isbarbardhigga muuqaalka.',
+    whyItMatters: 'Waxay kaa caawisaa inaad ogaato khaladaadka oo aad hubiso sida koodhku u shaqaynayo.',
+    relatedIds: ['code_studio', 'workflow_approval_handoff'],
+  },
+  gis_bottom_panel: {
+    id: 'gis_bottom_panel', englishLabel: 'GIS Data Panel', level: 1, displayMode: 'popover',
+    whatItIs: 'Qaybtan hoose ee GIS waxay soo bandhigtaa xogta lakabyada iyo hubinta saxnaanta khariidadda.',
+    whatItDoes: 'Isticmaal Attribute Table, Coordinates, Layer Information, Validation iyo User Flow si aad xogta u baadho.',
+    whyItMatters: 'Waxay kuu sahlaysaa inaad hubiso xogta juqraafiyeed ka hor intaadan dhoofin ama la wadaagin.',
+    relatedIds: ['gis_workspace', 'canvas_workspace'],
+  },
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
