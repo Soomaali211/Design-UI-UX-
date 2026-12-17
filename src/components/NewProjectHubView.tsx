@@ -6,6 +6,7 @@ import {
   BarChart3,
   Briefcase,
   Copy,
+  Code2,
   FilePlus2,
   FolderOpen,
   Globe,
@@ -50,6 +51,8 @@ interface NewProjectHubViewProps {
   onDuplicateSavedProject?: (id: string) => void;
   onOpenSettings: (tab?: SettingsModalTab) => void;
   onImportCrossPlatformBundle: (loaded: ProjectState) => Promise<void>;
+  onImportCodeProject: (file: File) => Promise<void>;
+  onCreateGisWorkspace: () => void;
   migrationPendingCount?: number;
 }
 
@@ -166,6 +169,8 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
   onDuplicateSavedProject,
   onOpenSettings,
   onImportCrossPlatformBundle,
+  onImportCodeProject,
+  onCreateGisWorkspace,
   migrationPendingCount = 0,
 }) => {
   const [mobileTab, setMobileTab] = useState<'create' | 'projects'>('create');
@@ -173,7 +178,10 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [codeImporting, setCodeImporting] = useState(false);
+  const [codeImportError, setCodeImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const codeFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [projectName, setProjectName] = useState('');
   const [description, setDescription] = useState('');
@@ -225,6 +233,19 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
       setImportError(err instanceof Error ? err.message : 'Could not import project file.');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleImportCodeFile = async (file?: File | null) => {
+    if (!file) return;
+    setCodeImportError(null);
+    setCodeImporting(true);
+    try {
+      await onImportCodeProject(file);
+    } catch (err) {
+      setCodeImportError(err instanceof Error ? err.message : 'Could not import code project ZIP.');
+    } finally {
+      setCodeImporting(false);
     }
   };
 
@@ -367,13 +388,23 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                     {savedProjects.length} stored locally on this device
                   </p>
                 </div>
-                <div>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept=".zip,.json,.forma.json"
                     onChange={(e) => {
                       void handleImportFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                  <input
+                    ref={codeFileInputRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    onChange={(e) => {
+                      void handleImportCodeFile(e.target.files?.[0]);
                       e.target.value = '';
                     }}
                     className="hidden"
@@ -386,7 +417,26 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                     className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Upload className="w-3.5 h-3.5 text-blue-600" />
-                    <span>{importing ? 'Importing...' : 'Import'}</span>
+                    <span>{importing ? 'Importing...' : 'Import Forma'}</span>
+                  </button>
+                  <button
+                    data-touch-target
+                    type="button"
+                    disabled={codeImporting}
+                    onClick={() => codeFileInputRef.current?.click()}
+                    className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Code2 className="w-3.5 h-3.5 text-violet-600" />
+                    <span>{codeImporting ? 'Importing...' : 'Code ZIP'}</span>
+                  </button>
+                  <button
+                    data-touch-target
+                    type="button"
+                    onClick={onCreateGisWorkspace}
+                    className="min-h-[40px] px-3 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MapIcon className="w-3.5 h-3.5" />
+                    <span>GIS Workspace</span>
                   </button>
                 </div>
               </div>
@@ -397,6 +447,14 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
                   className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
                 >
                   {importError}
+                </div>
+              )}
+              {codeImportError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                >
+                  {codeImportError}
                 </div>
               )}
 
