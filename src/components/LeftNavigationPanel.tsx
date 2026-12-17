@@ -8,11 +8,14 @@ import {
   ChevronRight,
   Component,
   Copy,
+  Diamond,
   Eye,
   EyeOff,
   FileText,
   FolderInput,
   FolderOutput,
+  Frame,
+  Group,
   Home,
   Image as ImageIcon,
   Layers,
@@ -28,20 +31,25 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Ungroup,
   Unlock,
   Upload,
+  Variable,
   X,
 } from 'lucide-react';
 import {
   BaseDesignSystem,
   CanvasElement,
   ComponentPaletteCategory,
+  DesignLibrary,
   DesignSystemConfig,
+  DesignVariableToken,
   ElementType,
   FontFamilyOption,
   LeftNavSection,
   ProjectState,
   ShadowLevel,
+  SharedTextStyle,
   SitemapPage,
   VisualStyleId,
   WorkspaceState,
@@ -50,12 +58,18 @@ import {
   DESIGN_SYSTEM_PRESETS,
   ELEMENT_PALETTE,
   SECTION_LIBRARY,
+  uid,
 } from '../utils/defaults';
 import { buildLayerTree, isContainerElementType, LayerTreeNode } from '../utils/layoutRules';
 import { bindCancelablePointerSession } from '../utils/pointerSession';
+import { getElementComponentRole } from '../engine/ComponentRegistry';
 import { CURATED_MEDIA_ASSETS } from '../utils/studioAssets';
+import { StudioAction } from '../utils/studioReducer';
 import { PanelPresentation } from '../utils/workspaceLayout';
+import { renderGlyph } from './CanvasElementRenderer';
 import { ColorTokenField } from './ColorTokenField';
+import { ComponentsLibraryView } from './ComponentsLibraryView';
+import { VariablesPanelView } from './VariablesPanelView';
 
 export interface LeftNavigationPanelProps {
   project: ProjectState;
@@ -76,9 +90,15 @@ export interface LeftNavigationPanelProps {
   onApplyWireframeTemplate: (templateId: string) => void;
   onUpdateElement: (id: string, updater: (el: CanvasElement) => CanvasElement) => void;
   onReparentElement: (elementId: string, newParentId: string | null) => void;
+  onMoveLayerInTree?: (elementId: string, targetId: string, position: 'before' | 'after' | 'inside') => void;
   onLayerOrder: (id: string, direction: 'front' | 'back' | 'forward' | 'backward') => void;
   onDuplicateElement: (id: string) => void;
   onDeleteElement: (id: string) => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: () => void;
+  onRenamePage?: (pageId: string, name: string) => void;
+  onDuplicatePage?: (pageId: string) => void;
+  onDeletePage?: (pageId: string) => void;
   onSetDesignSystem: (baseSystem: BaseDesignSystem) => void;
   onUpdateDesignSystem: (patch: Partial<DesignSystemConfig>) => void;
   onToggleSavedColor: (hex: string) => void;
@@ -87,9 +107,17 @@ export interface LeftNavigationPanelProps {
   onOpenHandoff: () => void;
   onOpenSettings: () => void;
   onClose?: () => void;
+  onDispatch?: React.Dispatch<StudioAction>;
+  libraries?: DesignLibrary[];
+  onSaveLibrary?: (library: DesignLibrary) => Promise<void>;
+  onDeleteLibrary?: (libraryId: string) => Promise<void>;
+  onSelectMainElement?: (pageId: string, elementId: string) => void;
+  variablesFullTableOpen?: boolean;
+  onToggleVariablesFullTable?: (open: boolean) => void;
 }
 
 const PALETTE_CATEGORIES: ComponentPaletteCategory[] = [
+  'Shapes & Vector',
   'Basic',
   'Layout',
   'Navigation',
@@ -97,6 +125,37 @@ const PALETTE_CATEGORIES: ComponentPaletteCategory[] = [
   'Forms',
   'Interactive',
   'Data Visualization',
+];
+
+const CURATED_ICON_NAMES = [
+  'home',
+  'search',
+  'user',
+  'settings',
+  'bell',
+  'mail',
+  'heart',
+  'star',
+  'bookmark',
+  'calendar',
+  'clock',
+  'camera',
+  'folder',
+  'globe',
+  'lock',
+  'shield',
+  'zap',
+  'trending',
+  'chart',
+  'plus',
+  'play',
+  'download',
+  'share',
+  'menu',
+  'compass',
+  'map',
+  'layers',
+  'check',
 ];
 
 const VISUAL_STYLES: { id: VisualStyleId; label: string }[] = [
@@ -128,10 +187,36 @@ const TEMPLATE_ITEMS = [
   { id: 'blank', label: 'Blank Canvas', desc: 'Start with an empty artboard' },
 ];
 
-type PrimaryTab = 'layers' | 'assets' | 'design';
-type AssetsSubTab = 'components' | 'sections' | 'saved' | 'templates' | 'media';
+type PrimaryTab = 'layers' | 'assets' | 'components_library' | 'variables' | 'design';
+type AssetsSubTab = 'components' | 'sections' | 'saved' | 'icons' | 'templates' | 'media';
+
+const PRIMARY_NAV_ITEMS: readonly {
+  id: PrimaryTab;
+  section: LeftNavSection;
+  label: string;
+  shortLabel: string;
+  title: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent?: 'purple' | 'blue';
+}[] = [
+  { id: 'layers', section: 'layers', label: 'Layers', shortLabel: 'Layers', title: 'Layers & Pages', icon: Layers },
+  { id: 'assets', section: 'components', label: 'Assets', shortLabel: 'Assets', title: 'Assets & Insert', icon: LayoutGrid },
+  {
+    id: 'components_library',
+    section: 'components_library',
+    label: 'Components',
+    shortLabel: 'Comps',
+    title: 'Components & Libraries',
+    icon: Component,
+    accent: 'purple',
+  },
+  { id: 'variables', section: 'variables', label: 'Variables', shortLabel: 'Vars', title: 'Variables & Tokens', icon: Variable },
+  { id: 'design', section: 'design_system', label: 'Design', shortLabel: 'Design', title: 'Design System', icon: Palette },
+];
 
 function sectionToPrimaryTab(section: LeftNavSection): PrimaryTab {
+  if (section === 'components_library') return 'components_library';
+  if (section === 'variables') return 'variables';
   if (section === 'components' || section === 'assets' || section === 'templates') return 'assets';
   if (section === 'design_system' || section === 'settings') return 'design';
   return 'layers';
@@ -156,9 +241,15 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
   onApplyWireframeTemplate,
   onUpdateElement,
   onReparentElement,
+  onMoveLayerInTree,
   onLayerOrder,
   onDuplicateElement,
   onDeleteElement,
+  onGroupSelected,
+  onUngroupSelected,
+  onRenamePage,
+  onDuplicatePage,
+  onDeletePage,
   onSetDesignSystem,
   onUpdateDesignSystem,
   onToggleSavedColor,
@@ -167,8 +258,17 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
   onOpenHandoff,
   onOpenSettings,
   onClose,
+  onDispatch,
+  libraries = [],
+  onSaveLibrary,
+  onDeleteLibrary,
+  onSelectMainElement,
+  variablesFullTableOpen,
+  onToggleVariablesFullTable,
 }) => {
   const [pagesExpanded, setPagesExpanded] = useState(true);
+  const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
+  const [pageRenameDraft, setPageRenameDraft] = useState('');
   const [layerQuery, setLayerQuery] = useState('');
   const [layerFilter, setLayerFilter] = useState<'all' | 'visible' | 'locked' | 'containers'>('all');
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -177,6 +277,7 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [nestPickerId, setNestPickerId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' | 'inside' } | null>(null);
 
   const [assetsSub, setAssetsSub] = useState<AssetsSubTab>(
     workspace.leftSection === 'assets'
@@ -186,9 +287,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
       : 'components'
   );
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [iconQuery, setIconQuery] = useState('');
   const [openCategories, setOpenCategories] = useState<Set<ComponentPaletteCategory>>(
-    () => new Set(['Basic', 'Layout', 'Content'])
+    () => new Set(['Shapes & Vector', 'Basic', 'Layout'])
   );
+  const [newTokenName, setNewTokenName] = useState('');
+  const [newTokenType, setNewTokenType] = useState<DesignVariableToken['type']>('color');
+  const [newTokenValue, setNewTokenValue] = useState('#2563EB');
+  const [newStyleName, setNewStyleName] = useState('');
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const skipBlurCommitRef = useRef(false);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
@@ -223,10 +329,12 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     else onUpdateWorkspace({ leftOpen: false });
   };
 
-  const singleSelectedElement = useMemo(() => {
-    if (selectedIds.length !== 1) return null;
-    return activePage.elements.find((e) => e.id === selectedIds[0]) || null;
-  }, [activePage.elements, selectedIds]);
+  const selectedElements = useMemo(
+    () => activePage.elements.filter((e) => selectedIds.includes(e.id)),
+    [activePage.elements, selectedIds]
+  );
+
+  const singleSelectedElement = selectedElements.length === 1 ? selectedElements[0] : null;
 
   const activeInsertParentId =
     singleSelectedElement && isContainerElementType(singleSelectedElement.type)
@@ -261,24 +369,22 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     if (isSheet || isOverlay) return null;
     return (
       <aside className="w-11 bg-[#181A1F] border-r border-[#2D313B] flex flex-col items-center py-2 gap-1.5 shrink-0">
-        {(
-          [
-            { id: 'layers', label: 'Layers & Pages', icon: Layers },
-            { id: 'components', label: 'Assets & Components', icon: LayoutGrid },
-            { id: 'design_system', label: 'Design System', icon: Palette },
-          ] as const
-        ).map((item) => {
+        {PRIMARY_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = primaryTab === sectionToPrimaryTab(item.id);
+          const active = primaryTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => onUpdateWorkspace({ leftOpen: true, leftSection: item.id })}
-              title={item.label}
+              onClick={() => onUpdateWorkspace({ leftOpen: true, leftSection: item.section })}
+              title={item.title}
               aria-label={item.label}
               className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
-                active ? 'bg-[#2563EB] text-white' : 'text-slate-400 hover:bg-[#252932] hover:text-white'
+                active
+                  ? item.accent === 'purple'
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-[#2563EB] text-white'
+                  : 'text-slate-400 hover:bg-[#252932] hover:text-white'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -338,6 +444,22 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     const isNesting = nestPickerId === el.id;
     const indentPx = Math.min(56, node.depth * 14);
 
+    const isDropHere = dropTarget?.id === el.id;
+    const dropIndicatorClass = isDropHere
+      ? dropTarget.position === 'before'
+        ? 'border-t-2 border-t-blue-500'
+        : dropTarget.position === 'after'
+        ? 'border-b-2 border-b-blue-500'
+        : 'ring-2 ring-blue-500 bg-blue-50/70'
+      : '';
+
+    const componentRole = getElementComponentRole(el, activePage.elements);
+    const isComponentVisual =
+      componentRole === 'main' ||
+      componentRole === 'component_set' ||
+      componentRole === 'instance' ||
+      componentRole === 'nested_instance';
+
     return (
       <div key={el.id}>
         <div
@@ -346,24 +468,44 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             e.dataTransfer.setData('application/x-forma-layer-id', el.id);
             e.dataTransfer.effectAllowed = 'move';
           }}
+          onDragEnd={() => setDropTarget(null)}
           onDragOver={(e) => {
-            if (isContainer && e.dataTransfer.types.includes('application/x-forma-layer-id')) {
-              e.preventDefault();
+            if (!e.dataTransfer.types.includes('application/x-forma-layer-id')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            const ratio = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+            const position: 'before' | 'after' | 'inside' =
+              ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : isContainer ? 'inside' : 'after';
+            if (dropTarget?.id !== el.id || dropTarget.position !== position) {
+              setDropTarget({ id: el.id, position });
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) {
+              setDropTarget((prev) => (prev?.id === el.id ? null : prev));
             }
           }}
           onDrop={(e) => {
             const draggedId = e.dataTransfer.getData('application/x-forma-layer-id');
-            if (draggedId && draggedId !== el.id && isContainer) {
-              e.preventDefault();
-              e.stopPropagation();
+            const pos = dropTarget?.id === el.id ? dropTarget.position : isContainer ? 'inside' : 'after';
+            setDropTarget(null);
+            if (!draggedId || draggedId === el.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (onMoveLayerInTree) {
+              onMoveLayerInTree(draggedId, el.id, pos);
+            } else if (pos === 'inside' && isContainer) {
               onReparentElement(draggedId, el.id);
             }
           }}
           className={`group flex items-center gap-1 pr-1 min-h-[38px] rounded-lg border transition-colors ${
             isSelected
-              ? 'bg-blue-50 border-blue-300 text-blue-950'
+              ? isComponentVisual
+                ? 'bg-purple-50 border-purple-300 text-purple-950'
+                : 'bg-blue-50 border-blue-300 text-blue-950'
               : 'border-transparent hover:bg-slate-100 text-slate-700'
-          } ${!el.visible ? 'opacity-50' : ''}`}
+          } ${!el.visible ? 'opacity-50' : ''} ${dropIndicatorClass}`}
           style={{ paddingLeft: 6 + indentPx }}
         >
           {hasKids ? (
@@ -380,7 +522,19 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             </button>
           ) : (
             <span className="w-5 h-5 flex items-center justify-center text-slate-400 shrink-0">
-              {isContainer ? <Box className="w-3 h-3" /> : el.sourceComponentId ? <Component className="w-3 h-3 text-purple-600" /> : <Square className="w-2.5 h-2.5" />}
+              {componentRole === 'main' ? (
+                <Component className="w-3 h-3 text-purple-600" />
+              ) : componentRole === 'component_set' ? (
+                <Layers className="w-3 h-3 text-purple-600" />
+              ) : componentRole === 'instance' || componentRole === 'nested_instance' ? (
+                <Diamond className="w-3 h-3 text-purple-600" />
+              ) : el.type === 'frame' ? (
+                <Frame className="w-3 h-3 text-blue-500" />
+              ) : isContainer ? (
+                <Box className="w-3 h-3" />
+              ) : (
+                <Square className="w-2.5 h-2.5" />
+              )}
             </span>
           )}
 
@@ -436,7 +590,22 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                   {isSelected && <span className="text-[9px] font-bold">✓</span>}
                 </span>
               )}
-              <span className="text-xs font-medium truncate">{el.name}</span>
+              {hasKids && componentRole === 'main' && <Component className="w-3 h-3 text-purple-600 shrink-0" />}
+              {hasKids && componentRole === 'component_set' && <Layers className="w-3 h-3 text-purple-600 shrink-0" />}
+              {hasKids && (componentRole === 'instance' || componentRole === 'nested_instance') && (
+                <Diamond className="w-3 h-3 text-purple-600 shrink-0" />
+              )}
+              <span
+                className={`text-xs truncate ${
+                  componentRole === 'main' || componentRole === 'component_set'
+                    ? 'font-semibold text-purple-700'
+                    : componentRole === 'instance' || componentRole === 'nested_instance'
+                    ? 'font-medium text-purple-700'
+                    : 'font-medium'
+                }`}
+              >
+                {el.name}
+              </span>
             </button>
           )}
 
@@ -618,62 +787,123 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
     });
   };
 
+  const activeNavMeta = PRIMARY_NAV_ITEMS.find((item) => item.id === primaryTab) || PRIMARY_NAV_ITEMS[0];
+
   const panelBody = (
     <div
       className={
         isSheet
-          ? 'bg-white text-slate-900 rounded-t-2xl border-t border-slate-300 shadow-2xl flex flex-col max-h-[78dvh] w-full safe-bottom-pad'
+          ? 'bg-white text-slate-900 rounded-t-2xl border-t border-slate-300 shadow-2xl flex flex-col max-h-[80dvh] w-full safe-bottom-pad'
           : isOverlay
-          ? 'bg-white text-slate-900 border-r border-slate-200 shadow-2xl flex flex-col h-full relative'
-          : 'bg-white text-slate-900 border-r border-slate-200 flex flex-col h-full shrink-0 relative'
+          ? 'bg-white text-slate-900 border-r border-slate-200 shadow-2xl flex flex-row h-full relative'
+          : 'bg-white text-slate-900 border-r border-slate-200 flex flex-row h-full shrink-0 relative'
       }
       style={!isSheet ? { width: Math.min(workspace.leftWidth, viewportWidth - 48) } : undefined}
     >
-      {isSheet && (
-        <div className="pt-2 pb-1 flex justify-center shrink-0">
-          <div className="w-10 h-1 rounded-full bg-slate-300" />
-        </div>
-      )}
-
-      {/* Figma-style Primary 3-Tab Header */}
-      <div className="min-h-[44px] px-2 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0">
-        <div className="flex items-center gap-0.5 flex-1 min-w-0">
-          {(
-            [
-              { id: 'layers', section: 'layers' as LeftNavSection, label: 'Layers' },
-              { id: 'assets', section: 'components' as LeftNavSection, label: 'Assets' },
-              { id: 'design', section: 'design_system' as LeftNavSection, label: 'Design' },
-            ] as const
-          ).map((t) => {
+      {/* Desktop / Tablet 40px Vertical View Rail */}
+      {!isSheet && (
+        <nav
+          aria-label="Workspace views"
+          className="w-10 shrink-0 bg-slate-50 border-r border-slate-200 py-1.5 flex flex-col items-center gap-1"
+        >
+          {PRIMARY_NAV_ITEMS.map((t) => {
+            const Icon = t.icon;
             const active = primaryTab === t.id;
+            const isPurple = t.accent === 'purple';
             return (
               <button
-                data-touch-target
                 key={t.id}
                 type="button"
                 onClick={() => onUpdateWorkspace({ leftSection: t.section })}
-                className={`h-9 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                  active ? 'text-slate-950 bg-slate-100' : 'text-slate-500 hover:text-slate-900'
+                title={t.title}
+                aria-label={t.label}
+                aria-current={active ? 'page' : undefined}
+                className={`relative h-9 w-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                  active
+                    ? isPurple
+                      ? 'bg-purple-100 text-purple-700'
+                      : 'bg-blue-50 text-[#2563EB]'
+                    : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900'
                 }`}
               >
-                {t.label}
+                {active && (
+                  <span
+                    className={`absolute -left-1 top-1.5 bottom-1.5 w-[3px] rounded-r ${
+                      isPurple ? 'bg-purple-600' : 'bg-[#2563EB]'
+                    }`}
+                  />
+                )}
+                <Icon className="w-4 h-4" />
               </button>
             );
           })}
-        </div>
-        <button
-          data-touch-target
-          type="button"
-          onClick={closePanel}
-          aria-label="Close left panel"
-          className="h-8 w-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+        </nav>
+      )}
 
-      {/* Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto studio-scroll">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {isSheet && (
+          <div className="pt-2 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1 rounded-full bg-slate-300" />
+          </div>
+        )}
+
+        {isSheet ? (
+          /* Compact Mobile 5-Tab Sheet Bar */
+          <div className="px-1.5 pb-1.5 border-b border-slate-200 flex items-center gap-1 shrink-0">
+            <div className="grid grid-cols-5 gap-0.5 flex-1 min-w-0">
+              {PRIMARY_NAV_ITEMS.map((t) => {
+                const Icon = t.icon;
+                const active = primaryTab === t.id;
+                const isPurple = t.accent === 'purple';
+                return (
+                  <button
+                    data-touch-target
+                    key={t.id}
+                    type="button"
+                    aria-label={t.label}
+                    onClick={() => onUpdateWorkspace({ leftSection: t.section })}
+                    className={`min-h-[44px] px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                      active
+                        ? isPurple
+                          ? 'bg-purple-50 text-purple-700 font-semibold'
+                          : 'bg-blue-50 text-[#2563EB] font-semibold'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] leading-none whitespace-nowrap">{t.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              data-touch-target
+              type="button"
+              onClick={closePanel}
+              aria-label="Close left panel"
+              className="h-11 w-9 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          /* Desktop / Overlay Section Title Header */
+          <div className="h-10 px-2.5 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0">
+            <span className="text-xs font-bold text-slate-900 truncate">{activeNavMeta.title}</span>
+            <button
+              data-touch-target
+              type="button"
+              onClick={closePanel}
+              aria-label="Close left panel"
+              className="h-7 w-7 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll">
         {/* TAB 1: LAYERS & PAGES */}
         {primaryTab === 'layers' && (
           <div className="divide-y divide-slate-200">
@@ -702,25 +932,107 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 <div className="space-y-0.5 max-h-36 overflow-y-auto studio-scroll">
                   {orderedPages.map((pg) => {
                     const isActive = pg.id === activePage.id;
+                    const isRenamingPage = renamingPageId === pg.id;
+                    const commitPageRename = () => {
+                      const trimmed = pageRenameDraft.trim();
+                      if (trimmed && onRenamePage) onRenamePage(pg.id, trimmed);
+                      setRenamingPageId(null);
+                    };
                     return (
-                      <button
+                      <div
                         key={pg.id}
-                        type="button"
-                        onClick={() => onSelectPage(pg.id)}
-                        className={`w-full min-h-[32px] px-2 rounded-md text-xs flex items-center justify-between gap-2 text-left cursor-pointer ${
+                        className={`group w-full min-h-[32px] px-1.5 rounded-md text-xs flex items-center justify-between gap-1 ${
                           isActive
                             ? 'bg-blue-50 text-blue-800 font-semibold'
                             : 'text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5 truncate">
-                          {pg.isHome ? <Home className="w-3 h-3 shrink-0 text-blue-600" /> : <FileText className="w-3 h-3 shrink-0 opacity-50" />}
-                          <span className="truncate">{pg.name}</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
-                          {pg.elements.length}
-                        </span>
-                      </button>
+                        {isRenamingPage ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={pageRenameDraft}
+                            onChange={(e) => setPageRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') commitPageRename();
+                              else if (e.key === 'Escape') setRenamingPageId(null);
+                            }}
+                            onBlur={commitPageRename}
+                            aria-label="Rename page"
+                            className="flex-1 min-w-0 h-6 px-1.5 rounded border border-blue-500 bg-white text-xs text-slate-900 font-normal"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSelectPage(pg.id)}
+                            onDoubleClick={() => {
+                              if (!onRenamePage) return;
+                              setRenamingPageId(pg.id);
+                              setPageRenameDraft(pg.name);
+                            }}
+                            className="flex-1 min-w-0 py-1 px-0.5 flex items-center gap-1.5 text-left truncate cursor-pointer"
+                          >
+                            {pg.isHome ? (
+                              <Home className="w-3 h-3 shrink-0 text-blue-600" />
+                            ) : (
+                              <FileText className="w-3 h-3 shrink-0 opacity-50" />
+                            )}
+                            <span className="truncate">{pg.name}</span>
+                          </button>
+                        )}
+                        {!isRenamingPage && (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <span className="text-[10px] font-mono text-slate-400 tabular-nums px-0.5 group-hover:hidden">
+                              {pg.elements.length}
+                            </span>
+                            <div className="hidden group-hover:flex items-center gap-0.5">
+                              {onRenamePage && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRenamingPageId(pg.id);
+                                    setPageRenameDraft(pg.name);
+                                  }}
+                                  title="Rename page"
+                                  aria-label={`Rename ${pg.name}`}
+                                  className="h-6 w-6 rounded hover:bg-slate-200/80 text-slate-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              )}
+                              {onDuplicatePage && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDuplicatePage(pg.id);
+                                  }}
+                                  title="Duplicate page"
+                                  aria-label={`Duplicate ${pg.name}`}
+                                  className="h-6 w-6 rounded hover:bg-slate-200/80 text-slate-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                </button>
+                              )}
+                              {onDeletePage && project.pages.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeletePage(pg.id);
+                                  }}
+                                  title="Delete page"
+                                  aria-label={`Delete ${pg.name}`}
+                                  className="h-6 w-6 rounded hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -777,6 +1089,30 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                 ))}
               </div>
 
+              {(selectedIds.length >= 2 || selectedElements.some((e) => e.groupId || e.type === 'group')) &&
+                (onGroupSelected || onUngroupSelected) && (
+                  <div className="flex items-center gap-1 pt-0.5">
+                    {selectedIds.length >= 2 && onGroupSelected && (
+                      <button
+                        type="button"
+                        onClick={onGroupSelected}
+                        className="flex-1 h-7 px-2 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Group className="w-3 h-3" /> Group ({selectedIds.length})
+                      </button>
+                    )}
+                    {selectedElements.some((e) => e.groupId || e.type === 'group') && onUngroupSelected && (
+                      <button
+                        type="button"
+                        onClick={onUngroupSelected}
+                        className="flex-1 h-7 px-2 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Ungroup className="w-3 h-3" /> Ungroup
+                      </button>
+                    )}
+                  </div>
+                )}
+
               {layerTree.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400">
                   No layers on this screen yet. Open <strong>Assets</strong> to add components.
@@ -787,8 +1123,14 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                   onDragOver={(e) => {
                     if (e.dataTransfer.types.includes('application/x-forma-layer-id')) e.preventDefault();
                   }}
+                  onDragLeave={(e) => {
+                    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) {
+                      setDropTarget(null);
+                    }
+                  }}
                   onDrop={(e) => {
                     const draggedId = e.dataTransfer.getData('application/x-forma-layer-id');
+                    setDropTarget(null);
                     if (draggedId) {
                       e.preventDefault();
                       onReparentElement(draggedId, null);
@@ -806,12 +1148,13 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
         {primaryTab === 'assets' && (
           <div className="p-2.5 space-y-3">
             {/* Sub-tabs */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   { id: 'components', label: 'Blocks' },
                   { id: 'sections', label: 'Sections' },
                   { id: 'saved', label: `Saved (${project.reusableComponents.length})` },
+                  { id: 'icons', label: 'Icons' },
                   { id: 'templates', label: 'Templates' },
                   { id: 'media', label: 'Media' },
                 ] as const
@@ -944,6 +1287,11 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     {project.reusableComponents.map((comp) => (
                       <div
                         key={comp.id}
+                        draggable={!isSheet}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-forma-component-id', comp.id);
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
                         className="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2"
                       >
                         <button
@@ -974,6 +1322,44 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {assetsSub === 'icons' && (
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={iconQuery}
+                    onChange={(e) => setIconQuery(e.target.value)}
+                    placeholder="Search icons..."
+                    className="w-full h-8 pl-8 pr-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {CURATED_ICON_NAMES.filter((name) =>
+                    !iconQuery.trim() || name.toLowerCase().includes(iconQuery.trim().toLowerCase())
+                  ).map((iconName) => (
+                    <button
+                      key={iconName}
+                      type="button"
+                      title={`Insert ${iconName} icon`}
+                      onClick={() => {
+                        onAddElement('icon', activeInsertParentId, {
+                          name: `Icon ${iconName}`,
+                          content: { title: iconName, iconName },
+                          frame: { x: 24, y: 24, width: 56, height: 56 },
+                        });
+                        if (isSheet) closePanel();
+                      }}
+                      className="min-h-[54px] px-1 py-1.5 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 flex flex-col items-center justify-center gap-1 text-slate-700 cursor-pointer"
+                    >
+                      {renderGlyph(iconName, '#0F172A', 'w-4 h-4')}
+                      <span className="text-[9px] text-slate-500 truncate max-w-full">{iconName}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1230,7 +1616,221 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            {/* Design Tokens (Variables) */}
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Design Tokens ({(project.designSystem.tokens || []).length})
+              </div>
+              {(project.designSystem.tokens || []).length > 0 && (
+                <div className="space-y-1">
+                  {(project.designSystem.tokens || []).map((tok) => (
+                    <div
+                      key={tok.id}
+                      className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
+                    >
+                      <button
+                        type="button"
+                        disabled={selectedIds.length === 0}
+                        title={selectedIds.length > 0 ? `Apply ${tok.name} to selection` : 'Select a layer to apply'}
+                        onClick={() => {
+                          if (selectedIds.length === 0) return;
+                          const numVal = Number.parseFloat(tok.value);
+                          selectedIds.forEach((id) => {
+                            onUpdateElement(id, (el) => {
+                              if (tok.type === 'color') {
+                                return { ...el, appearance: { ...el.appearance, background: tok.value } };
+                              }
+                              if (tok.type === 'spacing' && Number.isFinite(numVal)) {
+                                return { ...el, layout: { ...el.layout, padding: Math.max(0, Math.round(numVal)) } };
+                              }
+                              if (tok.type === 'radius' && Number.isFinite(numVal)) {
+                                return { ...el, appearance: { ...el.appearance, borderRadius: Math.max(0, Math.round(numVal)) } };
+                              }
+                              if (tok.type === 'number' && Number.isFinite(numVal)) {
+                                return { ...el, appearance: { ...el.appearance, fontSize: Math.max(8, Math.round(numVal)) } };
+                              }
+                              return el;
+                            });
+                          });
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left disabled:opacity-60 cursor-pointer disabled:cursor-default"
+                      >
+                        {tok.type === 'color' ? (
+                          <span
+                            className="w-3.5 h-3.5 rounded-xs border border-slate-300 shrink-0"
+                            style={{ backgroundColor: tok.value }}
+                          />
+                        ) : (
+                          <span className="px-1 rounded bg-slate-200 text-[9px] font-mono uppercase text-slate-600 shrink-0">
+                            {tok.type.slice(0, 3)}
+                          </span>
+                        )}
+                        <span className="text-[11px] font-medium text-slate-800 truncate">{tok.name}</span>
+                        <span className="text-[10px] font-mono text-slate-500 ml-auto shrink-0">{tok.value}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove token ${tok.name}`}
+                        onClick={() =>
+                          onUpdateDesignSystem({
+                            tokens: (project.designSystem.tokens || []).filter((t) => t.id !== tok.id),
+                          })
+                        }
+                        className="h-6 w-6 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={newTokenName}
+                    onChange={(e) => setNewTokenName(e.target.value)}
+                    placeholder="Token name (e.g. brand-bg)"
+                    className="flex-1 min-w-0 h-8 px-2 rounded border border-slate-300 bg-white text-[11px]"
+                  />
+                  <select
+                    value={newTokenType}
+                    onChange={(e) => {
+                      const next = e.target.value as DesignVariableToken['type'];
+                      setNewTokenType(next);
+                      if (next === 'color' && !newTokenValue.startsWith('#')) setNewTokenValue('#2563EB');
+                      else if (next !== 'color' && newTokenValue.startsWith('#')) setNewTokenValue(next === 'spacing' ? '16' : next === 'radius' ? '12' : '14');
+                    }}
+                    className="h-8 px-1.5 rounded border border-slate-300 bg-white text-[11px]"
+                  >
+                    <option value="color">Color</option>
+                    <option value="spacing">Spacing</option>
+                    <option value="radius">Radius</option>
+                    <option value="number">Number</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-1">
+                  {newTokenType === 'color' && (
+                    <input
+                      type="color"
+                      value={/^#[0-9a-fA-F]{6}$/.test(newTokenValue) ? newTokenValue : '#2563EB'}
+                      onChange={(e) => setNewTokenValue(e.target.value)}
+                      className="h-8 w-8 p-0.5 rounded border border-slate-300 bg-white cursor-pointer shrink-0"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    value={newTokenValue}
+                    onChange={(e) => setNewTokenValue(e.target.value)}
+                    placeholder={newTokenType === 'color' ? '#2563EB' : '16'}
+                    className="flex-1 min-w-0 h-8 px-2 rounded border border-slate-300 bg-white text-[11px] font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const name = newTokenName.trim();
+                      const value = newTokenValue.trim();
+                      if (!name || !value) return;
+                      const token: DesignVariableToken = { id: uid('tok'), name, type: newTokenType, value };
+                      onUpdateDesignSystem({ tokens: [...(project.designSystem.tokens || []), token] });
+                      setNewTokenName('');
+                    }}
+                    className="h-8 px-2.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Typography Styles */}
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Typography Styles ({(project.designSystem.textStyles || []).length})
+              </div>
+              {(project.designSystem.textStyles || []).length > 0 && (
+                <div className="space-y-1">
+                  {(project.designSystem.textStyles || []).map((st) => (
+                    <div
+                      key={st.id}
+                      className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
+                    >
+                      <button
+                        type="button"
+                        disabled={selectedIds.length === 0}
+                        title={selectedIds.length > 0 ? `Apply "${st.name}" style` : 'Select a layer to apply'}
+                        onClick={() => {
+                          if (selectedIds.length === 0) return;
+                          selectedIds.forEach((id) => {
+                            onUpdateElement(id, (el) => ({
+                              ...el,
+                              appearance: {
+                                ...el.appearance,
+                                fontFamilyOverride: st.fontFamily,
+                                fontSize: st.fontSize,
+                                fontWeight: st.fontWeight,
+                                lineHeight: st.lineHeight,
+                                letterSpacing: st.letterSpacing,
+                              },
+                            }));
+                          });
+                        }}
+                        className="flex-1 min-w-0 text-left disabled:opacity-60 cursor-pointer disabled:cursor-default"
+                      >
+                        <div className="text-[11px] font-semibold text-slate-800 truncate">{st.name}</div>
+                        <div className="text-[9px] font-mono text-slate-500 truncate">
+                          {st.fontFamily} · {st.fontSize}px/{st.fontWeight}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove text style ${st.name}`}
+                        onClick={() =>
+                          onUpdateDesignSystem({
+                            textStyles: (project.designSystem.textStyles || []).filter((item) => item.id !== st.id),
+                          })
+                        }
+                        className="h-6 w-6 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={newStyleName}
+                  onChange={(e) => setNewStyleName(e.target.value)}
+                  placeholder="Style name (e.g. Heading L)"
+                  className="flex-1 min-w-0 h-8 px-2 rounded border border-slate-300 bg-white text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = newStyleName.trim() || `Style ${(project.designSystem.textStyles || []).length + 1}`;
+                    const src = singleSelectedElement?.appearance;
+                    const style: SharedTextStyle = {
+                      id: uid('tst'),
+                      name,
+                      fontFamily: src?.fontFamilyOverride || project.designSystem.fontFamily,
+                      fontSize: src?.fontSize || 16,
+                      fontWeight: src?.fontWeight || '600',
+                      lineHeight: src?.lineHeight || 1.35,
+                      letterSpacing: src?.letterSpacing,
+                    };
+                    onUpdateDesignSystem({ textStyles: [...(project.designSystem.textStyles || []), style] });
+                    setNewStyleName('');
+                  }}
+                  className="h-8 px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                >
+                  + Save
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-200">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Visual Styles
               </div>
@@ -1300,6 +1900,30 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* TAB 4: COMPONENTS & LIBRARIES */}
+        {primaryTab === 'components_library' && onDispatch && onSaveLibrary && onDeleteLibrary && (
+          <ComponentsLibraryView
+            project={project}
+            libraries={libraries}
+            onDispatch={onDispatch}
+            onSaveLibrary={onSaveLibrary}
+            onDeleteLibrary={onDeleteLibrary}
+            onSelectMainElement={onSelectMainElement}
+            onAfterInsert={isSheet ? closePanel : undefined}
+          />
+        )}
+
+        {/* TAB 5: VARIABLES & DESIGN TOKENS */}
+        {primaryTab === 'variables' && onDispatch && (
+          <VariablesPanelView
+            project={project}
+            onDispatch={onDispatch}
+            fullTableOpen={variablesFullTableOpen}
+            onToggleFullTable={onToggleVariablesFullTable}
+          />
+        )}
+        </div>
       </div>
 
       {/* Non-overlapping desktop right resize strip */}

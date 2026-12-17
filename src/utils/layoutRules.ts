@@ -1,6 +1,8 @@
 import { CanvasElement, DesignColorTokenKey, DesignSystemConfig, ElementFrame, ElementType, TextPresetId } from '../types/studio';
 
 export const CONTAINER_ELEMENT_TYPES: ReadonlySet<ElementType> = new Set([
+  'frame',
+  'group',
   'section',
   'container',
   'grid',
@@ -18,6 +20,11 @@ export const CONTAINER_ELEMENT_TYPES: ReadonlySet<ElementType> = new Set([
 ]);
 
 export const STRICT_LEAF_ELEMENT_TYPES: ReadonlySet<ElementType> = new Set([
+  'rectangle',
+  'ellipse',
+  'line',
+  'arrow',
+  'vector',
   'heading',
   'text',
   'button',
@@ -148,9 +155,9 @@ export function buildLayerTree(elements: CanvasElement[]): LayerTreeNode[] {
 }
 
 export function clampElementFrame(frame: ElementFrame): ElementFrame {
-  const minW = Math.max(24, frame.minWidth ?? 24);
+  const minW = Math.max(4, frame.minWidth ?? 24);
   const maxW = frame.maxWidth && frame.maxWidth >= minW ? frame.maxWidth : 2400;
-  const minH = Math.max(12, frame.minHeight ?? 12);
+  const minH = Math.max(2, frame.minHeight ?? 12);
   const maxH = frame.maxHeight && frame.maxHeight >= minH ? frame.maxHeight : 2400;
 
   return {

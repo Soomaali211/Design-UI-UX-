@@ -14,6 +14,7 @@
     "test": "tsx --test tests/*.test.ts",
     "version:sync": "node scripts/sync-versions.mjs",
     "version:check": "node scripts/sync-versions.mjs --check",
+    "lockfile:check": "node scripts/check-lockfile.mjs",
     "icons:generate": "node scripts/generate-icons.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "pack:win": "npm run version:check && npm run build && npm run build:electron && npx electron-builder --win --x64 --publish never",

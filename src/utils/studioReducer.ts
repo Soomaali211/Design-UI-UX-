@@ -1,15 +1,78 @@
 import {
   AiOperation,
+  BindablePropertyPath,
   BreakpointMode,
   CanvasElement,
+  ComponentPropertyDef,
+  ComponentVariantDef,
   DesignColorTokenKey,
   DesignSystemConfig,
+  DesignVariable,
   ElementType,
   ProjectState,
+  PrototypeConnection,
   ReusableComponent,
   SavedProjectSummary,
   SitemapPage,
+  VariableModeValue,
+  VariableScope,
+  VariableType,
 } from '../types/studio';
+import {
+  findEnclosingMainComponent,
+  isInstanceElement,
+  isMainComponentElement,
+} from '../engine/ComponentRegistry';
+import {
+  captureMainElementIntoComponent,
+  combineElementsIntoComponentSet,
+  createInstanceElements,
+  createMainComponentFromElement,
+  detachInstance,
+  pushInstanceChangesToMain,
+  resetAllInstanceOverrides,
+  resetSingleInstanceOverride,
+  setInstancePropertyValue,
+  swapInstanceComponent,
+  switchInstanceVariant,
+  syncMainComponentToInstances,
+} from '../engine/ComponentResolver';
+import { importTokensFromJson, migrateLegacyDesignTokens } from '../engine/DesignTokenManager';
+import { recordInstanceOverrides } from '../engine/InstanceOverrideManager';
+import {
+  addPrototypeConnection,
+  deletePrototypeConnection,
+  migrateLegacyInteractions,
+  pruneDanglingConnections,
+  updatePrototypeConnection,
+} from '../engine/PrototypeGraph';
+import {
+  type HistoryState,
+  pushHistorySnapshot,
+  redoHistory,
+  undoHistory,
+} from '../engine/SharedHistoryManager';
+import { bindVariableToElement, unbindVariableFromElement } from '../engine/VariableBindingManager';
+import {
+  addModeToCollection,
+  createDefaultVariableCollections,
+  createDesignVariable,
+  createVariableCollection,
+  DEFAULT_COLORS_COLLECTION_ID,
+  deleteVariableCollectionSafe,
+  deleteVariableSafe,
+  removeModeFromCollection,
+  renameVariableSafe,
+  setVariableModeValue,
+  syncThemeModeToActiveVariableModes,
+} from '../engine/VariableRegistry';
+import { resolveActiveModes, resolveVariableValue } from '../engine/VariableResolver';
+import { createComponentPropertyDef } from '../engine/VariantResolver';
+import {
+  computeConstrainedDescendantFrames,
+  getAbsoluteElementRect,
+  getMultiSelectionBounds,
+} from './canvasTransforms';
 import {
   buildSectionBlockElements,
   buildWireframeTemplateElements,
@@ -22,6 +85,7 @@ import {
 import {
   canNestElement,
   getChildElements,
+  getDescendantIds,
   getSubtreeIds,
   resolveDesignColorToken,
 } from './layoutRules';
@@ -44,13 +108,7 @@ const COLOR_TOKEN_KEYS: DesignColorTokenKey[] = [
   'errorColor',
 ];
 
-export interface HistoryState {
-  past: ProjectState[];
-  present: ProjectState;
-  future: ProjectState[];
-  selectedIds: string[];
-  clipboard: CanvasElement[];
-}
+export type { HistoryState };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -98,6 +156,8 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
       : ['minimalism'],
     savedColors: Array.isArray(rawDs.savedColors) ? rawDs.savedColors : createDefaultDesignTokens(themeMode).savedColors,
     recentColors: Array.isArray(rawDs.recentColors) ? rawDs.recentColors : [],
+    tokens: Array.isArray(rawDs.tokens) ? rawDs.tokens : [],
+    textStyles: Array.isArray(rawDs.textStyles) ? rawDs.textStyles : [],
   });
 
   const metadata: ProjectState['metadata'] = {
@@ -157,6 +217,9 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
         },
         elements: rawEls,
         comments: Array.isArray(p.comments) ? (p.comments as SitemapPage['comments']) : [],
+        variableModeOverrides: isRecord(p.variableModeOverrides)
+          ? (p.variableModeOverrides as Record<string, string>)
+          : undefined,
       };
     });
 
@@ -211,8 +274,35 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
   const rawApproval = isRecord(cloned.approval) ? cloned.approval : {};
   const rawChecklist = isRecord(rawApproval.checklist) ? rawApproval.checklist : {};
 
-  return {
-    version: typeof cloned.version === 'number' ? cloned.version : 2,
+  const hadExplicitCollections = cloned.variableCollections !== undefined;
+  let variableCollections = Array.isArray(cloned.variableCollections)
+    ? (cloned.variableCollections as NonNullable<ProjectState['variableCollections']>)
+    : undefined;
+  let variables = Array.isArray(cloned.variables)
+    ? (cloned.variables as NonNullable<ProjectState['variables']>)
+    : undefined;
+  let activeVariableModes = isRecord(cloned.activeVariableModes)
+    ? (cloned.activeVariableModes as Record<string, string>)
+    : undefined;
+
+  if (!hadExplicitCollections || !variableCollections) {
+    const seeded = createDefaultVariableCollections(designSystem);
+    variableCollections = seeded.collections;
+    variables = variables && variables.length > 0 ? variables : seeded.variables;
+    activeVariableModes = { ...seeded.activeModes, ...(activeVariableModes || {}) };
+  } else {
+    variables = variables || [];
+    const colDefaults: Record<string, string> = {};
+    for (const col of variableCollections) colDefaults[col.id] = col.defaultModeId;
+    activeVariableModes = { ...colDefaults, ...(activeVariableModes || {}) };
+  }
+
+  if (designSystem.tokens && designSystem.tokens.length > 0 && variableCollections.length > 0) {
+    variables = migrateLegacyDesignTokens(designSystem, variableCollections, variables);
+  }
+
+  const normalizedBase: ProjectState = {
+    version: Math.max(typeof cloned.version === 'number' && Number.isFinite(cloned.version) ? cloned.version : 2, 3),
     metadata,
     designSystem,
     pages,
@@ -220,6 +310,22 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
     reusableComponents: Array.isArray(cloned.reusableComponents)
       ? (cloned.reusableComponents as ReusableComponent[])
       : [],
+    componentSets: Array.isArray(cloned.componentSets)
+      ? (cloned.componentSets as NonNullable<ProjectState['componentSets']>)
+      : [],
+    variableCollections,
+    variables,
+    activeVariableModes,
+    prototypeStartPageId:
+      typeof cloned.prototypeStartPageId === 'string' && pageIds.has(cloned.prototypeStartPageId)
+        ? cloned.prototypeStartPageId
+        : undefined,
+    enabledLibraryIds: Array.isArray(cloned.enabledLibraryIds)
+      ? (cloned.enabledLibraryIds as string[]).filter((id) => typeof id === 'string')
+      : [],
+    libraryLinks: isRecord(cloned.libraryLinks)
+      ? (cloned.libraryLinks as ProjectState['libraryLinks'])
+      : {},
     approval: {
       status: rawApproval.status === 'approved' ? 'approved' : 'draft',
       approvedBy: typeof rawApproval.approvedBy === 'string' ? rawApproval.approvedBy : '',
@@ -233,6 +339,17 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
       },
     },
   };
+
+  const hadExplicitConnections = cloned.prototypeConnections !== undefined;
+  const prototypeConnections =
+    hadExplicitConnections && Array.isArray(cloned.prototypeConnections)
+      ? (cloned.prototypeConnections as PrototypeConnection[])
+      : migrateLegacyInteractions({ ...normalizedBase, prototypeConnections: [] });
+
+  return pruneDanglingConnections({
+    ...normalizedBase,
+    prototypeConnections,
+  });
 }
 
 export function loadInitialProject(): ProjectState {
@@ -256,7 +373,7 @@ export function loadInitialProject(): ProjectState {
   } catch {
     // Fallback cleanly without modifying existing storage records
   }
-  const def = createDefaultProject();
+  const def = normalizeVisualProject(createDefaultProject());
   saveProjectToStorage(def);
   return def;
 }
@@ -382,10 +499,18 @@ export type StudioAction =
   | { type: 'REORDER_PAGE_ELEMENTS'; pageId: string; fromIndex: number; toIndex: number }
   | { type: 'ADD_ELEMENT'; elementType: ElementType; x?: number; y?: number; parentId?: string | null; overrides?: Partial<CanvasElement> }
   | { type: 'REPARENT_ELEMENT'; elementId: string; newParentId: string | null }
+  | { type: 'MOVE_LAYER_IN_TREE'; elementId: string; targetId: string; position: 'before' | 'after' | 'inside' }
   | { type: 'INSERT_SECTION_BLOCK'; sectionId: string; y?: number }
   | { type: 'COPY_ELEMENTS_TO_PAGE'; targetPageId: string }
   | { type: 'UPDATE_ELEMENTS'; ids: string[]; updater: (el: CanvasElement) => CanvasElement; skipHistory?: boolean }
   | { type: 'UPDATE_ELEMENT_FRAME'; id: string; frame: Partial<CanvasElement['frame']>; skipHistory?: boolean }
+  | {
+      type: 'RESIZE_WITH_CONSTRAINTS';
+      id: string;
+      frame: Partial<CanvasElement['frame']>;
+      baseElements?: CanvasElement[];
+      skipHistory?: boolean;
+    }
   | { type: 'COMMIT_ELEMENT_FRAME_EDIT'; beforeFrames: Array<{ id: string; frame: CanvasElement['frame'] }> }
   | { type: 'COMMIT_PROJECT_SNAPSHOT'; previousProject: ProjectState }
   | { type: 'UPDATE_RESPONSIVE_OVERRIDE'; id: string; breakpoint: Exclude<BreakpointMode, 'desktop'>; patch: Partial<CanvasElement['frame'] & CanvasElement['layout'] & CanvasElement['appearance']> }
@@ -402,45 +527,82 @@ export type StudioAction =
   | { type: 'ADD_COMMENT'; x: number; y: number; text: string }
   | { type: 'UPDATE_COMMENT'; commentId: string; patch: { text?: string; resolved?: boolean } }
   | { type: 'DELETE_COMMENT'; commentId: string }
-  | { type: 'SAVE_REUSABLE_COMPONENT'; elementId: string; name: string; category: string }
+  | { type: 'SAVE_REUSABLE_COMPONENT'; elementId: string; name: string; category: string; description?: string }
   | {
       type: 'UPDATE_REUSABLE_COMPONENT';
       componentId: string;
       patch: {
         name?: string;
         category?: string;
+        description?: string;
         variant?: string;
         templatePatch?: Partial<Omit<CanvasElement, 'id' | 'zIndex' | 'groupId' | 'parentId'>>;
       };
     }
+  | { type: 'ADD_COMPONENT_VARIANT'; componentId: string; variant: ComponentVariantDef }
+  | { type: 'DELETE_COMPONENT_VARIANT'; componentId: string; variantName: string }
+  | { type: 'SWITCH_ELEMENT_VARIANT'; elementId: string; variantName?: string; variantValues?: Record<string, string> }
   | { type: 'DETACH_REUSABLE_INSTANCE'; elementId: string }
-  | { type: 'INSERT_REUSABLE_COMPONENT'; componentId: string }
+  | { type: 'INSERT_REUSABLE_COMPONENT'; componentId: string; x?: number; y?: number; parentId?: string | null; variantName?: string }
   | { type: 'DELETE_REUSABLE_COMPONENT'; componentId: string }
+  | { type: 'CREATE_COMPONENT_SET'; elementIds: string[]; name?: string; axisName?: string }
+  | { type: 'ADD_COMPONENT_PROPERTY'; componentId: string; property: Omit<ComponentPropertyDef, 'id'> }
+  | { type: 'UPDATE_COMPONENT_PROPERTY'; componentId: string; propertyId: string; patch: Partial<ComponentPropertyDef> }
+  | { type: 'DELETE_COMPONENT_PROPERTY'; componentId: string; propertyId: string }
+  | { type: 'SET_INSTANCE_PROP_VALUE'; elementId: string; propertyId: string; value: string | boolean }
+  | { type: 'RESET_INSTANCE_OVERRIDES'; elementId: string }
+  | { type: 'RESET_INSTANCE_PROP_OVERRIDE'; elementId: string; path: string }
+  | { type: 'SWAP_INSTANCE_COMPONENT'; elementId: string; targetComponentId: string }
+  | { type: 'PUSH_INSTANCE_TO_MAIN'; elementId: string }
+  | { type: 'ADD_COMPONENT_INTERACTION'; componentId: string; connection: PrototypeConnection }
+  | { type: 'UPDATE_COMPONENT_INTERACTION'; componentId: string; connectionId: string; patch: Partial<PrototypeConnection> }
+  | { type: 'DELETE_COMPONENT_INTERACTION'; componentId: string; connectionId: string }
+  | { type: 'SYNC_COMPONENT_INSTANCES'; componentId: string }
+  | { type: 'ADD_VARIABLE_COLLECTION'; name: string; initialModes?: string[] }
+  | { type: 'RENAME_VARIABLE_COLLECTION'; collectionId: string; name: string }
+  | { type: 'DELETE_VARIABLE_COLLECTION'; collectionId: string }
+  | { type: 'ADD_VARIABLE_MODE'; collectionId: string; name: string; cloneFromModeId?: string }
+  | { type: 'RENAME_VARIABLE_MODE'; collectionId: string; modeId: string; name: string }
+  | { type: 'DELETE_VARIABLE_MODE'; collectionId: string; modeId: string }
+  | { type: 'SET_ACTIVE_VARIABLE_MODE'; collectionId: string; modeId: string }
+  | { type: 'SET_PAGE_VARIABLE_MODE'; pageId: string; collectionId: string; modeId: string | null }
+  | { type: 'SET_ELEMENT_VARIABLE_MODE'; elementId: string; collectionId: string; modeId: string | null }
+  | {
+      type: 'ADD_VARIABLE';
+      collectionId: string;
+      name: string;
+      varType: VariableType;
+      description?: string;
+      scopes?: VariableScope[];
+      initialValue?: VariableModeValue;
+    }
+  | { type: 'UPDATE_VARIABLE'; variableId: string; patch: Partial<Pick<DesignVariable, 'description' | 'scopes' | 'isShared' | 'hiddenFromPublishing'>> }
+  | { type: 'SET_VARIABLE_VALUE'; variableId: string; modeId: string; value: VariableModeValue }
+  | { type: 'RENAME_VARIABLE_SAFE'; variableId: string; name: string }
+  | { type: 'DELETE_VARIABLE_SAFE'; variableId: string }
+  | { type: 'BIND_ELEMENT_VARIABLE'; elementId: string; path: BindablePropertyPath; variableId: string; expectedType?: VariableType }
+  | { type: 'UNBIND_ELEMENT_VARIABLE'; elementId: string; path: BindablePropertyPath }
+  | { type: 'IMPORT_DESIGN_TOKENS'; jsonText: string }
+  | { type: 'ADD_PROTOTYPE_CONNECTION'; connection: PrototypeConnection }
+  | { type: 'UPDATE_PROTOTYPE_CONNECTION'; connectionId: string; patch: Partial<PrototypeConnection> }
+  | { type: 'DELETE_PROTOTYPE_CONNECTION'; connectionId: string }
+  | { type: 'SET_PROTOTYPE_START_PAGE'; pageId: string | undefined }
+  | { type: 'REPLACE_PROJECT_WITH_HISTORY'; project: ProjectState; selectedIds?: string[] }
   | { type: 'UPDATE_APPROVAL'; patch: Partial<ProjectState['approval']> }
   | { type: 'APPLY_AI_OPERATIONS'; operations: AiOperation[] };
 
 function pushHistory(state: HistoryState, nextPresent: ProjectState, selectedIds = state.selectedIds): HistoryState {
-  const past = [...state.past.slice(-29), state.present];
-  const designChangedAfterApproval =
-    state.present.approval.status === 'approved' &&
-    nextPresent.approval === state.present.approval;
-  const finalPresent = designChangedAfterApproval
-    ? {
-        ...nextPresent,
-        approval: {
-          ...nextPresent.approval,
-          status: 'draft' as const,
-          approvedAt: null,
-        },
-      }
-    : nextPresent;
+  return pushHistorySnapshot(state, nextPresent, selectedIds);
+}
 
+function ensureVariablesReady(project: ProjectState): ProjectState {
+  if (Array.isArray(project.variableCollections)) return project;
+  const seeded = createDefaultVariableCollections(project.designSystem);
   return {
-    ...state,
-    past,
-    present: finalPresent,
-    future: [],
-    selectedIds,
+    ...project,
+    variableCollections: seeded.collections,
+    variables: seeded.variables,
+    activeVariableModes: seeded.activeModes,
   };
 }
 
@@ -544,14 +706,14 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     case 'LOAD_PROJECT':
       return {
         past: [],
-        present: action.project,
+        present: normalizeVisualProject(action.project),
         future: [],
         selectedIds: [],
         clipboard: [],
       };
 
     case 'RESET_PROJECT': {
-      const fresh = createDefaultProject();
+      const fresh = normalizeVisualProject(createDefaultProject());
       return {
         past: [],
         present: fresh,
@@ -561,29 +723,11 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       };
     }
 
-    case 'UNDO': {
-      if (state.past.length === 0) return state;
-      const previous = state.past[state.past.length - 1];
-      return {
-        ...state,
-        past: state.past.slice(0, -1),
-        present: previous,
-        future: [present, ...state.future],
-        selectedIds: [],
-      };
-    }
+    case 'UNDO':
+      return undoHistory(state);
 
-    case 'REDO': {
-      if (state.future.length === 0) return state;
-      const next = state.future[0];
-      return {
-        ...state,
-        past: [...state.past, present],
-        present: next,
-        future: state.future.slice(1),
-        selectedIds: [],
-      };
-    }
+    case 'REDO':
+      return redoHistory(state);
 
     case 'SELECT_ELEMENTS': {
       if (!action.append) {
@@ -704,7 +848,20 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
           ),
         }));
       }
-      return pushHistory(state, { ...present, designSystem: nextDs, pages: nextPages });
+      const nextActiveModes =
+        action.patch.themeMode !== undefined && Array.isArray(present.variableCollections)
+          ? syncThemeModeToActiveVariableModes(
+              present.variableCollections,
+              present.activeVariableModes,
+              nextDs.themeMode
+            )
+          : present.activeVariableModes;
+      return pushHistory(state, {
+        ...present,
+        designSystem: nextDs,
+        pages: nextPages,
+        activeVariableModes: nextActiveModes,
+      });
     }
 
     case 'RECORD_RECENT_COLOR': {
@@ -887,7 +1044,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       }
       const synced = syncNavAcrossPages(remaining);
       const nextActive = present.activePageId === action.pageId ? synced[0].id : present.activePageId;
-      return pushHistory(state, { ...present, pages: synced, activePageId: nextActive }, []);
+      return pushHistory(state, pruneDanglingConnections({ ...present, pages: synced, activePageId: nextActive }), []);
     }
 
     case 'TOGGLE_PAGE_LINK': {
@@ -1003,6 +1160,7 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
             y: action.y ?? action.overrides?.frame?.y ?? defaultY,
             width: action.overrides?.frame?.width ?? defaultW,
             height: action.overrides?.frame?.height ?? defaultEl.frame.height,
+            rotation: action.overrides?.frame?.rotation ?? 0,
           },
         },
         present.designSystem,
@@ -1029,6 +1187,60 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
 
       const nextProject = mutateActivePageElements(present, (els) =>
         els.map((el) => (el.id === target.id ? { ...el, parentId: nextParent } : el))
+      );
+      return pushHistory(state, nextProject);
+    }
+
+    case 'MOVE_LAYER_IN_TREE': {
+      if (action.elementId === action.targetId) return state;
+      const page = getActivePage(present);
+      const dragged = page.elements.find((e) => e.id === action.elementId);
+      const target = page.elements.find((e) => e.id === action.targetId);
+      if (!dragged || !target || dragged.locked) return state;
+
+      if (action.position === 'inside') {
+        const check = canNestElement(target.type, dragged.type, target.id, dragged.id, page.elements);
+        if (!check.allowed) return state;
+        const maxChildZ = page.elements
+          .filter((e) => (e.parentId || null) === target.id)
+          .reduce((m, e) => Math.max(m, e.zIndex), 0);
+        const nextProject = mutateActivePageElements(present, (els) =>
+          els.map((el) => (el.id === dragged.id ? { ...el, parentId: target.id, zIndex: maxChildZ + 1 } : el))
+        );
+        return pushHistory(state, nextProject);
+      }
+
+      const nextParentId = target.parentId || null;
+      if (nextParentId !== null) {
+        const parent = page.elements.find((e) => e.id === nextParentId);
+        if (!parent) return state;
+        const check = canNestElement(parent.type, dragged.type, parent.id, dragged.id, page.elements);
+        if (!check.allowed) return state;
+      }
+
+      // Layer tree renders siblings in descending zIndex order (highest zIndex = top row).
+      const siblingsDesc = page.elements
+        .filter((e) => (e.parentId || null) === nextParentId && e.id !== dragged.id)
+        .sort((a, b) => b.zIndex - a.zIndex);
+      const targetIdx = siblingsDesc.findIndex((e) => e.id === target.id);
+      if (targetIdx === -1) return state;
+      const insertIdx = action.position === 'before' ? targetIdx : targetIdx + 1;
+      siblingsDesc.splice(insertIdx, 0, dragged);
+
+      const zById = new Map<string, number>();
+      const count = siblingsDesc.length;
+      siblingsDesc.forEach((el, idx) => {
+        zById.set(el.id, count - idx);
+      });
+
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) => {
+          if (el.id === dragged.id) {
+            return { ...el, parentId: nextParentId, zIndex: zById.get(el.id) ?? el.zIndex };
+          }
+          const nextZ = zById.get(el.id);
+          return nextZ !== undefined ? { ...el, zIndex: nextZ } : el;
+        })
       );
       return pushHistory(state, nextProject);
     }
@@ -1105,18 +1317,118 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'UPDATE_ELEMENTS': {
+      const activePageBefore = getActivePage(present);
+      const touchedMains = new Set<string>();
       const nextProject = mutateActivePageElements(present, (els) =>
-        els.map((el) => (action.ids.includes(el.id) ? action.updater(el) : el))
+        els.map((el) => {
+          if (!action.ids.includes(el.id)) return el;
+          const after = action.updater(el);
+          if (after === el) return el;
+          if (isMainComponentElement(el)) {
+            touchedMains.add(el.id);
+            return after;
+          }
+          const enclosingMain = findEnclosingMainComponent(el.id, els);
+          if (enclosingMain) {
+            touchedMains.add(enclosingMain.id);
+            return after;
+          }
+          if (isInstanceElement(el) || Boolean(el.templateChildId)) {
+            return recordInstanceOverrides(el, after);
+          }
+          return after;
+        })
       );
-      if (action.skipHistory) {
-        return { ...state, present: nextProject };
+      let finalProject = nextProject;
+      if (touchedMains.size > 0 && !action.skipHistory) {
+        for (const mainId of touchedMains) {
+          const captured = captureMainElementIntoComponent(finalProject, activePageBefore.id, mainId);
+          if (captured) {
+            finalProject = syncMainComponentToInstances(captured.project, captured.componentId, {
+              skipElementId: mainId,
+              syncFrameSize: true,
+            });
+          }
+        }
       }
-      return pushHistory(state, nextProject);
+      if (action.skipHistory) {
+        return { ...state, present: finalProject };
+      }
+      return pushHistory(state, finalProject);
     }
 
     case 'UPDATE_ELEMENT_FRAME': {
+      const activePageBefore = getActivePage(present);
+      const sizeChanged =
+        action.frame.width !== undefined ||
+        action.frame.height !== undefined ||
+        action.frame.rotation !== undefined;
+      let touchedMainId: string | null = null;
       const nextProject = mutateActivePageElements(present, (els) =>
-        els.map((el) => (el.id === action.id ? { ...el, frame: { ...el.frame, ...action.frame } } : el))
+        els.map((el) => {
+          if (el.id !== action.id) return el;
+          const after = { ...el, frame: { ...el.frame, ...action.frame } };
+          if (sizeChanged && isMainComponentElement(el)) {
+            touchedMainId = el.id;
+            return after;
+          }
+          if (sizeChanged) {
+            const enclosingMain = findEnclosingMainComponent(el.id, els);
+            if (enclosingMain) {
+              touchedMainId = enclosingMain.id;
+              return after;
+            }
+            if (isInstanceElement(el) || Boolean(el.templateChildId)) {
+              return recordInstanceOverrides(el, after);
+            }
+          }
+          return after;
+        })
+      );
+      let finalProject = nextProject;
+      if (touchedMainId && !action.skipHistory) {
+        const captured = captureMainElementIntoComponent(finalProject, activePageBefore.id, touchedMainId);
+        if (captured) {
+          finalProject = syncMainComponentToInstances(captured.project, captured.componentId, {
+            skipElementId: touchedMainId,
+            syncFrameSize: true,
+          });
+        }
+      }
+      if (action.skipHistory) {
+        return { ...state, present: finalProject };
+      }
+      return pushHistory(state, finalProject);
+    }
+
+    case 'RESIZE_WITH_CONSTRAINTS': {
+      const page = getActivePage(present);
+      const sourceElements = action.baseElements ?? page.elements;
+      const baseEl = sourceElements.find((e) => e.id === action.id);
+      if (!baseEl) return state;
+      const nextFrame = { ...baseEl.frame, ...action.frame };
+      const descendantUpdates = computeConstrainedDescendantFrames(
+        sourceElements,
+        baseEl.id,
+        baseEl.frame.width,
+        baseEl.frame.height,
+        nextFrame.width,
+        nextFrame.height
+      );
+      const descendantIds = action.baseElements ? getDescendantIds(sourceElements, baseEl.id) : null;
+      const baseById = action.baseElements ? new Map(sourceElements.map((e) => [e.id, e])) : null;
+
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) => {
+          if (el.id === action.id) return { ...el, frame: nextFrame };
+          const updated = descendantUpdates.get(el.id);
+          if (updated) return { ...el, frame: updated };
+          if (descendantIds && descendantIds.has(el.id) && baseById) {
+            const orig = baseById.get(el.id);
+            if (orig && !orig.locked) return { ...el, frame: { ...orig.frame } };
+          }
+          return el;
+        })
       );
       if (action.skipHistory) {
         return { ...state, present: nextProject };
@@ -1130,7 +1442,14 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const page = getActivePage(present);
       const changed = page.elements.some((el) => {
         const before = beforeById.get(el.id);
-        return before && (before.x !== el.frame.x || before.y !== el.frame.y || before.width !== el.frame.width || before.height !== el.frame.height);
+        return (
+          before &&
+          (before.x !== el.frame.x ||
+            before.y !== el.frame.y ||
+            before.width !== el.frame.width ||
+            before.height !== el.frame.height ||
+            (before.rotation ?? 0) !== (el.frame.rotation ?? 0))
+        );
       });
       if (!changed) return state;
       const previousPresent = mutateActivePageElements(present, (els) =>
@@ -1179,10 +1498,12 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       const deletedIds = new Set(
         page.elements.filter((el) => subtreeIds.has(el.id) && !el.locked).map((el) => el.id)
       );
-      const nextProject = mutateActivePageElements(present, (els) =>
-        els
-          .filter((el) => !deletedIds.has(el.id))
-          .map((el) => (el.parentId && deletedIds.has(el.parentId) ? { ...el, parentId: null } : el))
+      const nextProject = pruneDanglingConnections(
+        mutateActivePageElements(present, (els) =>
+          els
+            .filter((el) => !deletedIds.has(el.id))
+            .map((el) => (el.parentId && deletedIds.has(el.parentId) ? { ...el, parentId: null } : el))
+        )
       );
       return pushHistory(state, nextProject, []);
     }
@@ -1207,11 +1528,21 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         const isRootInClone = !el.parentId || !idMap.has(el.parentId);
         if (isRootInClone) createdRootIds.push(newId);
         const cloned = deepClone(el);
+        const wasMain = cloned.componentRole === 'main' && Boolean(cloned.componentId || cloned.sourceComponentId);
+        const mainRefId = cloned.componentId || cloned.sourceComponentId;
         return {
           ...cloned,
           id: newId,
           parentId: isRootInClone ? (el.parentId || null) : idMap.get(el.parentId!)!,
-          name: isRootInClone ? `${el.name} Copy` : el.name,
+          name: isRootInClone ? (wasMain ? el.name : `${el.name} Copy`) : el.name,
+          ...(wasMain
+            ? {
+                componentRole: 'instance' as const,
+                componentId: undefined,
+                sourceComponentId: mainRefId,
+                overriddenProps: undefined,
+              }
+            : {}),
           groupId: undefined,
           zIndex: maxZ,
           frame: isRootInClone
@@ -1349,16 +1680,103 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
 
     case 'GROUP_SELECTED': {
       if (state.selectedIds.length < 2) return state;
-      const gid = uid('grp');
-      const nextProject = mutateActivePageElements(present, (els) =>
-        els.map((el) => (state.selectedIds.includes(el.id) ? { ...el, groupId: gid } : el))
+      const page = getActivePage(present);
+      const selectedSet = new Set(state.selectedIds);
+      const unlockedSelected = page.elements.filter((el) => selectedSet.has(el.id) && !el.locked);
+      if (unlockedSelected.length < 2) return state;
+
+      // Strip elements that are already descendants of another selected element
+      const descendantOfSelected = new Set<string>();
+      for (const el of unlockedSelected) {
+        for (const descId of getDescendantIds(page.elements, el.id)) {
+          descendantOfSelected.add(descId);
+        }
+      }
+      const topLevel = unlockedSelected.filter((el) => !descendantOfSelected.has(el.id));
+      if (topLevel.length < 2) return state;
+
+      const absMap = new Map(topLevel.map((el) => [el.id, getAbsoluteElementRect(page.elements, el)]));
+      const bounds = getMultiSelectionBounds(Array.from(absMap.values()));
+      if (!bounds) return state;
+
+      const firstParent = topLevel[0].parentId || null;
+      const allSameParent = topLevel.every((el) => (el.parentId || null) === firstParent);
+      let targetParentId: string | null = null;
+      if (allSameParent && firstParent) {
+        const parentEl = page.elements.find((el) => el.id === firstParent);
+        if (parentEl && canNestElement(parentEl.type, 'group', parentEl.id, null, page.elements).allowed) {
+          targetParentId = parentEl.id;
+        }
+      }
+
+      const targetParentEl = targetParentId ? page.elements.find((el) => el.id === targetParentId) : undefined;
+      const parentAbs = targetParentEl
+        ? getAbsoluteElementRect(page.elements, targetParentEl)
+        : { x: 0, y: 0, width: 0, height: 0 };
+      const groupX = Math.max(0, Math.round(bounds.x - parentAbs.x));
+      const groupY = Math.max(0, Math.round(bounds.y - parentAbs.y));
+      const groupAbsX = parentAbs.x + groupX;
+      const groupAbsY = parentAbs.y + groupY;
+      const groupW = Math.max(16, Math.round(bounds.width));
+      const groupH = Math.max(16, Math.round(bounds.height));
+      const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
+
+      const groupEl = createElementFromType(
+        'group',
+        {
+          name: 'Group',
+          parentId: targetParentId,
+          frame: { x: groupX, y: groupY, width: groupW, height: groupH, rotation: 0 },
+        },
+        present.designSystem,
+        maxZ + 1
       );
-      return pushHistory(state, nextProject);
+
+      const topIds = new Set(topLevel.map((el) => el.id));
+      const nextProject = mutateActivePageElements(present, (els) => [
+        ...els.map((el) => {
+          if (!topIds.has(el.id)) return el;
+          const abs = absMap.get(el.id)!;
+          return {
+            ...el,
+            parentId: groupEl.id,
+            groupId: undefined,
+            frame: {
+              ...el.frame,
+              x: Math.round(abs.x - groupAbsX),
+              y: Math.round(abs.y - groupAbsY),
+            },
+          };
+        }),
+        groupEl,
+      ]);
+      return pushHistory(state, nextProject, [groupEl.id]);
     }
 
     case 'UNGROUP_SELECTED': {
       if (state.selectedIds.length === 0) return state;
       const page = getActivePage(present);
+      // If a single `group` wrapper element is selected, unwrap its children into its parent.
+      if (state.selectedIds.length === 1) {
+        const groupEl = page.elements.find((el) => el.id === state.selectedIds[0] && el.type === 'group' && !el.locked);
+        if (groupEl) {
+          const childIds = page.elements.filter((el) => (el.parentId || null) === groupEl.id).map((el) => el.id);
+          const nextProject = mutateActivePageElements(present, (els) =>
+            els
+              .filter((el) => el.id !== groupEl.id)
+              .map((el) =>
+                (el.parentId || null) === groupEl.id
+                  ? {
+                      ...el,
+                      parentId: groupEl.parentId || null,
+                      frame: { ...el.frame, x: el.frame.x + groupEl.frame.x, y: el.frame.y + groupEl.frame.y },
+                    }
+                  : el
+              )
+          );
+          return pushHistory(state, nextProject, childIds);
+        }
+      }
       const targetGroups = new Set(
         page.elements.filter((el) => state.selectedIds.includes(el.id) && el.groupId).map((el) => el.groupId)
       );
@@ -1443,26 +1861,16 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
     }
 
     case 'SAVE_REUSABLE_COMPONENT': {
-      const page = getActivePage(present);
-      const source = page.elements.find((el) => el.id === action.elementId);
-      if (!source) return state;
-      const { id: _id, zIndex: _z, groupId: _g, parentId: _p, ...tpl } = deepClone(source);
-      const newComp: ReusableComponent = {
-        id: uid('rc'),
-        name: action.name.trim() || source.name,
-        category: action.category || 'Custom',
-        createdAt: new Date().toISOString(),
-        template: tpl,
-      };
-      const nextProject = mutateActivePageElements(present, (els) =>
-        els.map((el) =>
-          el.id === source.id ? { ...el, sourceComponentId: newComp.id, overriddenProps: [] } : el
-        )
+      const created = createMainComponentFromElement(
+        present,
+        present.activePageId,
+        action.elementId,
+        action.name,
+        action.category || 'Custom',
+        action.description
       );
-      return pushHistory(state, {
-        ...nextProject,
-        reusableComponents: [newComp, ...present.reusableComponents],
-      });
+      if (!created) return state;
+      return pushHistory(state, created.project);
     }
 
     case 'UPDATE_REUSABLE_COMPONENT': {
@@ -1489,15 +1897,28 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
         ...existing,
         name: action.patch.name !== undefined ? action.patch.name : existing.name,
         category: action.patch.category !== undefined ? action.patch.category : existing.category,
+        description: action.patch.description !== undefined ? action.patch.description : existing.description,
         variant: action.patch.variant !== undefined ? action.patch.variant : existing.variant,
         template: nextTemplate,
+        version: (existing.version || 1) + 1,
+        updatedAt: new Date().toISOString(),
       };
 
       const nextPages = tp
         ? present.pages.map((p) => ({
             ...p,
             elements: p.elements.map((el) => {
-              if (el.sourceComponentId !== action.componentId) return el;
+              if (el.sourceComponentId !== action.componentId && el.componentId !== action.componentId) return el;
+              if (el.componentRole === 'detached') return el;
+              if (el.componentRole === 'main') {
+                return {
+                  ...el,
+                  content: deepClone(nextTemplate.content),
+                  appearance: deepClone(nextTemplate.appearance),
+                  layout: deepClone(nextTemplate.layout),
+                  advanced: deepClone(nextTemplate.advanced),
+                };
+              }
               const overridden = new Set(el.overriddenProps || []);
               return {
                 ...el,
@@ -1519,49 +1940,458 @@ export function studioReducer(state: HistoryState, action: StudioAction): Histor
       });
     }
 
-    case 'DETACH_REUSABLE_INSTANCE': {
-      const nextProject = mutateActivePageElements(present, (els) =>
-        els.map((el) =>
-          el.id === action.elementId
-            ? { ...el, sourceComponentId: undefined, overriddenProps: undefined }
-            : el
-        )
-      );
-      return pushHistory(state, nextProject);
+    case 'ADD_COMPONENT_VARIANT': {
+      const name = action.variant.name.trim();
+      if (!name) return state;
+      const existing = present.reusableComponents.find((c) => c.id === action.componentId);
+      if (!existing) return state;
+      const currentVariants = existing.variants || [];
+      const cleaned: ComponentVariantDef = {
+        name,
+        variantValues: action.variant.variantValues ? deepClone(action.variant.variantValues) : undefined,
+        appearance: action.variant.appearance ? deepClone(action.variant.appearance) : undefined,
+        content: action.variant.content ? deepClone(action.variant.content) : undefined,
+        layout: action.variant.layout ? deepClone(action.variant.layout) : undefined,
+        frame: action.variant.frame ? deepClone(action.variant.frame) : undefined,
+      };
+      const existsIdx = currentVariants.findIndex((v) => v.name.toLowerCase() === name.toLowerCase());
+      const nextVariants =
+        existsIdx >= 0
+          ? currentVariants.map((v, i) => (i === existsIdx ? cleaned : v))
+          : [...currentVariants, cleaned];
+      return pushHistory(state, {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId ? { ...c, variants: nextVariants, updatedAt: new Date().toISOString() } : c
+        ),
+      });
     }
 
+    case 'DELETE_COMPONENT_VARIANT': {
+      return pushHistory(state, {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? { ...c, variants: (c.variants || []).filter((v) => v.name !== action.variantName), updatedAt: new Date().toISOString() }
+            : c
+        ),
+      });
+    }
+
+    case 'SWITCH_ELEMENT_VARIANT': {
+      const switched = switchInstanceVariant(present, present.activePageId, action.elementId, {
+        variantName: action.variantName,
+        variantValues: action.variantValues,
+      });
+      if (!switched) return state;
+      return pushHistory(state, switched);
+    }
+
+    case 'DETACH_REUSABLE_INSTANCE':
+      return pushHistory(state, detachInstance(present, present.activePageId, action.elementId));
+
     case 'INSERT_REUSABLE_COMPONENT': {
-      const comp = present.reusableComponents.find((c) => c.id === action.componentId);
-      if (!comp) return state;
       const page = getActivePage(present);
       const maxZ = page.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
       const bottomY = page.elements.reduce((m, e) => Math.max(m, e.frame.y + e.frame.height + 16), 24);
-      const instance: CanvasElement = {
-        ...deepClone(comp.template),
-        id: uid('el'),
-        parentId: null,
-        sourceComponentId: comp.id,
-        overriddenProps: [],
-        zIndex: maxZ + 1,
-        frame: { ...deepClone(comp.template.frame), y: bottomY },
-      };
-      const nextProject = mutateActivePageElements(present, (els) => [...els, instance]);
-      return pushHistory(state, nextProject, [instance.id]);
+      // Guard against circular insertion inside an enclosing main component
+      const ancestorComponentIds = new Set<string>();
+      if (action.parentId) {
+        const byId = new Map(page.elements.map((e) => [e.id, e]));
+        let cur = byId.get(action.parentId);
+        const seen = new Set<string>();
+        while (cur && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          if (cur.componentRole === 'main' && (cur.componentId || cur.sourceComponentId)) {
+            ancestorComponentIds.add(cur.componentId || cur.sourceComponentId!);
+          }
+          cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+        }
+      }
+      const spawned = createInstanceElements(present, action.componentId, {
+        x: action.x,
+        y: action.y !== undefined ? action.y : bottomY,
+        parentId: action.parentId ?? null,
+        startZIndex: maxZ + 1,
+        variantName: action.variantName,
+        ancestorComponentIds,
+      });
+      if (!spawned) return state;
+      const nextProject = mutateActivePageElements(present, (els) => [...els, ...spawned.elements]);
+      return pushHistory(state, nextProject, [spawned.root.id]);
     }
 
     case 'DELETE_REUSABLE_COMPONENT':
       return pushHistory(state, {
         ...present,
         reusableComponents: present.reusableComponents.filter((c) => c.id !== action.componentId),
+        componentSets: (present.componentSets || [])
+          .map((s) => ({ ...s, componentIds: s.componentIds.filter((id) => id !== action.componentId) }))
+          .filter((s) => s.componentIds.length >= 1),
         pages: present.pages.map((page) => ({
           ...page,
           elements: page.elements.map((el) =>
-            el.sourceComponentId === action.componentId
-              ? { ...el, sourceComponentId: undefined, overriddenProps: undefined }
+            el.sourceComponentId === action.componentId || el.componentId === action.componentId
+              ? {
+                  ...el,
+                  sourceComponentId: undefined,
+                  componentId: undefined,
+                  componentSetId: undefined,
+                  overriddenProps: undefined,
+                  componentRole: 'detached' as const,
+                }
               : el
           ),
         })),
       });
+
+    case 'CREATE_COMPONENT_SET': {
+      const res = combineElementsIntoComponentSet(
+        present,
+        present.activePageId,
+        action.elementIds,
+        action.name,
+        action.axisName
+      );
+      if (!res) return state;
+      return pushHistory(state, res.project);
+    }
+
+    case 'ADD_COMPONENT_PROPERTY': {
+      const prop = createComponentPropertyDef(action.property);
+      const nextProject: ProjectState = {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? { ...c, properties: [...(c.properties || []), prop], updatedAt: new Date().toISOString() }
+            : c
+        ),
+      };
+      return pushHistory(state, nextProject);
+    }
+
+    case 'UPDATE_COMPONENT_PROPERTY': {
+      const nextProject: ProjectState = {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? {
+                ...c,
+                properties: (c.properties || []).map((p) =>
+                  p.id === action.propertyId ? { ...p, ...action.patch } : p
+                ),
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        ),
+      };
+      return pushHistory(state, nextProject);
+    }
+
+    case 'DELETE_COMPONENT_PROPERTY': {
+      const nextProject: ProjectState = {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? {
+                ...c,
+                properties: (c.properties || []).filter((p) => p.id !== action.propertyId),
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        ),
+      };
+      return pushHistory(state, nextProject);
+    }
+
+    case 'SET_INSTANCE_PROP_VALUE': {
+      const updated = setInstancePropertyValue(
+        present,
+        present.activePageId,
+        action.elementId,
+        action.propertyId,
+        action.value
+      );
+      if (!updated) return state;
+      return pushHistory(state, updated);
+    }
+
+    case 'RESET_INSTANCE_OVERRIDES': {
+      const reset = resetAllInstanceOverrides(present, present.activePageId, action.elementId);
+      if (!reset) return state;
+      return pushHistory(state, reset);
+    }
+
+    case 'RESET_INSTANCE_PROP_OVERRIDE': {
+      const reset = resetSingleInstanceOverride(present, present.activePageId, action.elementId, action.path);
+      if (!reset) return state;
+      return pushHistory(state, reset);
+    }
+
+    case 'SWAP_INSTANCE_COMPONENT': {
+      const swapped = swapInstanceComponent(present, present.activePageId, action.elementId, action.targetComponentId);
+      if (!swapped) return state;
+      return pushHistory(state, swapped);
+    }
+
+    case 'PUSH_INSTANCE_TO_MAIN': {
+      const pushed = pushInstanceChangesToMain(present, present.activePageId, action.elementId);
+      if (!pushed) return state;
+      return pushHistory(state, pushed);
+    }
+
+    case 'ADD_COMPONENT_INTERACTION': {
+      return pushHistory(state, {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? { ...c, interactions: [...(c.interactions || []), { ...action.connection, sourceComponentId: c.id }] }
+            : c
+        ),
+      });
+    }
+
+    case 'UPDATE_COMPONENT_INTERACTION': {
+      return pushHistory(state, {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? {
+                ...c,
+                interactions: (c.interactions || []).map((conn) =>
+                  conn.id === action.connectionId
+                    ? { ...conn, ...action.patch, transition: action.patch.transition ? { ...conn.transition, ...action.patch.transition } : conn.transition }
+                    : conn
+                ),
+              }
+            : c
+        ),
+      });
+    }
+
+    case 'DELETE_COMPONENT_INTERACTION': {
+      return pushHistory(state, {
+        ...present,
+        reusableComponents: present.reusableComponents.map((c) =>
+          c.id === action.componentId
+            ? { ...c, interactions: (c.interactions || []).filter((conn) => conn.id !== action.connectionId) }
+            : c
+        ),
+      });
+    }
+
+    case 'SYNC_COMPONENT_INSTANCES':
+      return pushHistory(state, syncMainComponentToInstances(present, action.componentId, { syncFrameSize: true }));
+
+    // =========================================================================
+    // VARIABLES & DESIGN TOKENS ACTIONS
+    // =========================================================================
+    case 'ADD_VARIABLE_COLLECTION': {
+      const base = ensureVariablesReady(present);
+      const col = createVariableCollection(action.name, action.initialModes);
+      return pushHistory(state, {
+        ...base,
+        variableCollections: [...(base.variableCollections || []), col],
+        activeVariableModes: { ...(base.activeVariableModes || {}), [col.id]: col.defaultModeId },
+      });
+    }
+
+    case 'RENAME_VARIABLE_COLLECTION': {
+      const trimmed = action.name.trim();
+      if (!trimmed) return state;
+      return pushHistory(state, {
+        ...present,
+        variableCollections: (present.variableCollections || []).map((c) =>
+          c.id === action.collectionId ? { ...c, name: trimmed } : c
+        ),
+      });
+    }
+
+    case 'DELETE_VARIABLE_COLLECTION':
+      return pushHistory(state, deleteVariableCollectionSafe(present, action.collectionId));
+
+    case 'ADD_VARIABLE_MODE': {
+      const base = ensureVariablesReady(present);
+      const res = addModeToCollection(
+        base.variableCollections || [],
+        base.variables || [],
+        action.collectionId,
+        action.name,
+        action.cloneFromModeId
+      );
+      if (!res) return state;
+      return pushHistory(state, {
+        ...base,
+        variableCollections: res.collections,
+        variables: res.variables,
+      });
+    }
+
+    case 'RENAME_VARIABLE_MODE': {
+      const trimmed = action.name.trim();
+      if (!trimmed) return state;
+      return pushHistory(state, {
+        ...present,
+        variableCollections: (present.variableCollections || []).map((c) =>
+          c.id === action.collectionId
+            ? { ...c, modes: c.modes.map((m) => (m.id === action.modeId ? { ...m, name: trimmed } : m)) }
+            : c
+        ),
+      });
+    }
+
+    case 'DELETE_VARIABLE_MODE': {
+      const next = removeModeFromCollection(present, action.collectionId, action.modeId);
+      if (!next) return state;
+      return pushHistory(state, next);
+    }
+
+    case 'SET_ACTIVE_VARIABLE_MODE': {
+      const base = ensureVariablesReady(present);
+      const col = (base.variableCollections || []).find((c) => c.id === action.collectionId);
+      if (!col || !col.modes.some((m) => m.id === action.modeId)) return state;
+      const nextActive = { ...(base.activeVariableModes || {}), [action.collectionId]: action.modeId };
+      let nextDs = base.designSystem;
+      if (col.id === DEFAULT_COLORS_COLLECTION_ID) {
+        const mode = col.modes.find((m) => m.id === action.modeId);
+        if (mode && (mode.name.toLowerCase() === 'dark' || mode.name.toLowerCase() === 'light')) {
+          nextDs = { ...base.designSystem, themeMode: mode.name.toLowerCase() as 'light' | 'dark' };
+        }
+      }
+      return pushHistory(state, {
+        ...base,
+        designSystem: nextDs,
+        activeVariableModes: nextActive,
+      });
+    }
+
+    case 'SET_PAGE_VARIABLE_MODE': {
+      return pushHistory(state, {
+        ...present,
+        pages: present.pages.map((p) => {
+          if (p.id !== action.pageId) return p;
+          const next = { ...(p.variableModeOverrides || {}) };
+          if (action.modeId === null) delete next[action.collectionId];
+          else next[action.collectionId] = action.modeId;
+          return { ...p, variableModeOverrides: Object.keys(next).length > 0 ? next : undefined };
+        }),
+      });
+    }
+
+    case 'SET_ELEMENT_VARIABLE_MODE': {
+      return pushHistory(
+        state,
+        mutateActivePageElements(present, (els) =>
+          els.map((el) => {
+            if (el.id !== action.elementId) return el;
+            const next = { ...(el.variableModeOverrides || {}) };
+            if (action.modeId === null) delete next[action.collectionId];
+            else next[action.collectionId] = action.modeId;
+            return { ...el, variableModeOverrides: Object.keys(next).length > 0 ? next : undefined };
+          })
+        )
+      );
+    }
+
+    case 'ADD_VARIABLE': {
+      const base = ensureVariablesReady(present);
+      const col = (base.variableCollections || []).find((c) => c.id === action.collectionId);
+      if (!col) return state;
+      const created = createDesignVariable(col, {
+        name: action.name,
+        type: action.varType,
+        description: action.description,
+        scopes: action.scopes,
+        initialValue: action.initialValue,
+      });
+      return pushHistory(state, {
+        ...base,
+        variables: [...(base.variables || []), created],
+      });
+    }
+
+    case 'UPDATE_VARIABLE': {
+      return pushHistory(state, {
+        ...present,
+        variables: (present.variables || []).map((v) =>
+          v.id === action.variableId ? { ...v, ...action.patch, updatedAt: new Date().toISOString() } : v
+        ),
+      });
+    }
+
+    case 'SET_VARIABLE_VALUE': {
+      const res = setVariableModeValue(present.variables || [], action.variableId, action.modeId, action.value);
+      if (!res.ok) return state;
+      return pushHistory(state, { ...present, variables: res.variables });
+    }
+
+    case 'RENAME_VARIABLE_SAFE': {
+      const res = renameVariableSafe(present, action.variableId, action.name);
+      if (!res.updated) return state;
+      return pushHistory(state, res.project);
+    }
+
+    case 'DELETE_VARIABLE_SAFE': {
+      const modes = resolveActiveModes(present);
+      const resolved = resolveVariableValue(
+        action.variableId,
+        present.variables || [],
+        present.variableCollections || [],
+        modes
+      );
+      return pushHistory(state, deleteVariableSafe(present, action.variableId, resolved.ok ? resolved.value : undefined));
+    }
+
+    case 'BIND_ELEMENT_VARIABLE': {
+      const variable = (present.variables || []).find((v) => v.id === action.variableId);
+      if (!variable) return state;
+      let changed = false;
+      const nextProject = mutateActivePageElements(present, (els) =>
+        els.map((el) => {
+          if (el.id !== action.elementId) return el;
+          const bound = bindVariableToElement(el, action.path, variable, action.expectedType);
+          if (!bound) return el;
+          changed = true;
+          return bound;
+        })
+      );
+      if (!changed) return state;
+      return pushHistory(state, nextProject);
+    }
+
+    case 'UNBIND_ELEMENT_VARIABLE': {
+      return pushHistory(
+        state,
+        mutateActivePageElements(present, (els) =>
+          els.map((el) => (el.id === action.elementId ? unbindVariableFromElement(el, action.path) : el))
+        )
+      );
+    }
+
+    case 'IMPORT_DESIGN_TOKENS': {
+      const base = ensureVariablesReady(present);
+      const res = importTokensFromJson(base, action.jsonText);
+      if (!res.ok) return state;
+      return pushHistory(state, res.project);
+    }
+
+    // =========================================================================
+    // PROTOTYPE GRAPH ACTIONS
+    // =========================================================================
+    case 'ADD_PROTOTYPE_CONNECTION':
+      return pushHistory(state, addPrototypeConnection(present, action.connection));
+
+    case 'UPDATE_PROTOTYPE_CONNECTION':
+      return pushHistory(state, updatePrototypeConnection(present, action.connectionId, action.patch));
+
+    case 'DELETE_PROTOTYPE_CONNECTION':
+      return pushHistory(state, deletePrototypeConnection(present, action.connectionId));
+
+    case 'SET_PROTOTYPE_START_PAGE':
+      return pushHistory(state, { ...present, prototypeStartPageId: action.pageId });
+
+    case 'REPLACE_PROJECT_WITH_HISTORY':
+      return pushHistory(state, action.project, action.selectedIds ?? state.selectedIds);
 
     case 'UPDATE_APPROVAL':
       return pushHistory(state, {

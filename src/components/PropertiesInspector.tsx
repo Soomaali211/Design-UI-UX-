@@ -10,40 +10,55 @@ import {
   AlignVerticalSpaceAround,
   ChevronDown,
   ChevronRight,
-  Component,
   Copy,
   Download,
   Eye,
   EyeOff,
   Group,
   Lock,
-  RefreshCw,
+  RotateCw,
   Trash2,
   Ungroup,
-  Unlink,
   Unlock,
   Upload,
   X,
 } from 'lucide-react';
+import { resolvePageElementsWithVariables } from '../engine/VariableBindingManager';
 import {
+  BindablePropertyPath,
   CanvasElement,
+  ComponentVariantDef,
   DesignColorTokenKey,
   DesignSystemConfig,
+  ExportFormat,
   FontFamilyOption,
-  InteractionActionType,
   ProjectState,
-  ScreenTransitionType,
   ShadowLevel,
   SitemapPage,
   TextPresetId,
+  VariableType,
   WorkspaceState,
 } from '../types/studio';
-import { TEXT_PRESETS } from '../utils/layoutRules';
+import { normalizeAngle } from '../utils/canvasTransforms';
+import {
+  exportElementHtml,
+  exportToAndroidXml,
+  renderFrameToSvgString,
+  sanitizeSlug,
+  svgStringToRasterBlob,
+  svgsToPdfBlob,
+} from '../utils/exportEngine';
+import { isContainerElementType, TEXT_PRESETS } from '../utils/layoutRules';
 import { bindCancelablePointerSession } from '../utils/pointerSession';
-import { triggerFileDownload } from '../utils/projectStorage';
+import { saveExportedFile } from '../utils/projectStorage';
 import { CURATED_MEDIA_ASSETS } from '../utils/studioAssets';
+import { StudioAction } from '../utils/studioReducer';
 import { PanelPresentation } from '../utils/workspaceLayout';
 import { ColorTokenField } from './ColorTokenField';
+import { ComponentInspectorSection } from './ComponentInspectorSection';
+import { PrototypeInspectorSection } from './PrototypeInspectorSection';
+import { CANVAS_BG_SWATCHES } from './StudioTopToolbar';
+import { VariableBindButton } from './VariableBindButton';
 
 export interface PropertiesInspectorProps {
   project: ProjectState;
@@ -62,15 +77,25 @@ export interface PropertiesInspectorProps {
   onDistributeSelected: (axis: 'horizontal' | 'vertical') => void;
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
-  onSaveReusable: (elementId: string, name: string, category: string) => void;
-  onUpdateReusableMaster: (elementId: string) => void;
-  onDetachReusable: (elementId: string) => void;
+  onSaveReusable?: (elementId: string, name: string, category: string) => void;
+  onUpdateReusableMaster?: (elementId: string) => void;
+  onDetachReusable?: (elementId: string) => void;
   onToggleSavedColor: (hex: string) => void;
   onRecordRecentColor: (hex: string) => void;
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
   onCopyToPage: (targetPageId: string) => void;
+  onResizeWithConstraints?: (id: string, frame: Partial<CanvasElement['frame']>) => void;
+  onAddComponentVariant?: (componentId: string, variant: ComponentVariantDef) => void;
+  onSwitchElementVariant?: (elementId: string, variantName: string) => void;
+  onOpenExport?: () => void;
   onClose?: () => void;
+  onDispatch?: React.Dispatch<StudioAction>;
+  selectedConnectionId?: string | null;
+  onSelectConnection?: (id: string | null) => void;
+  onSelectMainElement?: (pageId: string, elementId: string) => void;
+  onLaunchPrototype?: () => void;
+  onStartTapConnect?: (elementId: string) => void;
 }
 
 const FONT_OPTIONS: FontFamilyOption[] = [
@@ -82,54 +107,43 @@ const FONT_OPTIONS: FontFamilyOption[] = [
   'System UI',
 ];
 
-const INTERACTION_OPTIONS: { value: InteractionActionType; label: string }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'navigate', label: 'Navigate to Screen' },
-  { value: 'open_modal', label: 'Open Modal Dialog' },
-  { value: 'toggle_visibility', label: 'Toggle Element Visibility' },
-  { value: 'toast', label: 'Show Toast Notification' },
-  { value: 'submit_form', label: 'Submit Form' },
-  { value: 'external_url', label: 'External URL (Note)' },
-];
-
-const TRANSITION_OPTIONS: { value: ScreenTransitionType; label: string }[] = [
-  { value: 'none', label: 'Instant' },
-  { value: 'fade', label: 'Fade' },
-  { value: 'slide_left', label: 'Slide Left' },
-  { value: 'slide_up', label: 'Slide Up' },
-];
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function sanitizeCssVal(str: string): string {
-  return escapeXml(String(str || '').replace(/[;{}<>]/g, '').trim());
-}
-
-function exportElementFile(el: CanvasElement, format: 'svg' | 'json' | 'html', scale: number) {
-  const safeName = (el.name || el.type).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'element';
+async function exportElementFile(
+  el: CanvasElement,
+  allElements: CanvasElement[],
+  designSystem: DesignSystemConfig,
+  format: ExportFormat,
+  scale: number
+): Promise<void> {
+  const safeName = sanitizeSlug(el.name || el.type, 'element');
   if (format === 'json') {
     const blob = new Blob([JSON.stringify(el, null, 2)], { type: 'application/json' });
-    triggerFileDownload(blob, `${safeName}.json`);
+    await saveExportedFile(blob, `${safeName}.json`);
     return;
   }
   if (format === 'html') {
-    const html = `<div id="el-${escapeXml(el.id)}" style="width:${Number(el.frame.width) || 0}px;min-height:${Number(el.frame.height) || 0}px;background:${sanitizeCssVal(el.appearance.background)};color:${sanitizeCssVal(el.appearance.textColor)};border:${Number(el.appearance.borderWidth) || 0}px solid ${sanitizeCssVal(el.appearance.borderColor)};border-radius:${Number(el.appearance.borderRadius) || 0}px;padding:${Number(el.layout.padding) || 0}px;font-family:system-ui,sans-serif;font-size:${Number(el.appearance.fontSize) || 14}px;">\n  <strong>${escapeXml(el.content.title || el.name)}</strong>${el.content.subtitle ? `\n  <p>${escapeXml(el.content.subtitle)}</p>` : ''}\n</div>\n`;
-    const blob = new Blob([html], { type: 'text/html' });
-    triggerFileDownload(blob, `${safeName}.html`);
+    const blob = new Blob([exportElementHtml(el)], { type: 'text/html;charset=utf-8' });
+    await saveExportedFile(blob, `${safeName}.html`);
     return;
   }
-  const w = Math.max(24, el.frame.width);
-  const h = Math.max(24, el.frame.height);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * scale}" height="${h * scale}" viewBox="0 0 ${w} ${h}">\n  <rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${el.appearance.borderRadius}" fill="${escapeXml(el.appearance.background)}" stroke="${escapeXml(el.appearance.borderColor)}" stroke-width="${el.appearance.borderWidth}" opacity="${el.appearance.opacity}"/>\n  <text x="${Math.max(12, el.layout.padding)}" y="${Math.min(h - 10, Math.max(24, el.layout.padding + el.appearance.fontSize))}" fill="${escapeXml(el.appearance.textColor)}" font-family="system-ui,sans-serif" font-size="${el.appearance.fontSize}" font-weight="${el.appearance.fontWeight}">${escapeXml(el.content.buttonText || el.content.title || el.name)}</text>\n</svg>\n`;
-  const blob = new Blob([svg], { type: 'image/svg+xml' });
-  triggerFileDownload(blob, `${safeName}@${scale}x.svg`);
+  if (format === 'android_xml') {
+    const xml = exportToAndroidXml([el], allElements);
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    await saveExportedFile(blob, `${safeName}.xml`);
+    return;
+  }
+  const { svg, width, height } = renderFrameToSvgString(el, allElements, designSystem, scale);
+  if (format === 'svg') {
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    await saveExportedFile(blob, `${safeName}@${scale}x.svg`);
+    return;
+  }
+  if (format === 'png' || format === 'jpeg') {
+    const { blob } = await svgStringToRasterBlob(svg, width, height, format, scale);
+    await saveExportedFile(blob, `${safeName}@${scale}x.${format === 'jpeg' ? 'jpg' : 'png'}`);
+    return;
+  }
+  const pdfBlob = await svgsToPdfBlob([{ svg, width, height }], scale);
+  await saveExportedFile(pdfBlob, `${safeName}.pdf`);
 }
 
 function addOverride(el: CanvasElement, propKey?: string): string[] | undefined {
@@ -177,21 +191,49 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   onDistributeSelected,
   onGroupSelected,
   onUngroupSelected,
-  onSaveReusable,
-  onUpdateReusableMaster,
-  onDetachReusable,
+  onSaveReusable: _onSaveReusable,
+  onUpdateReusableMaster: _onUpdateReusableMaster,
+  onDetachReusable: _onDetachReusable,
   onToggleSavedColor,
   onRecordRecentColor,
   onDuplicateSelected,
   onDeleteSelected,
   onCopyToPage,
+  onResizeWithConstraints,
+  onAddComponentVariant: _onAddComponentVariant,
+  onSwitchElementVariant: _onSwitchElementVariant,
+  onOpenExport,
   onClose,
+  onDispatch,
+  selectedConnectionId,
+  onSelectConnection,
+  onSelectMainElement,
+  onLaunchPrototype,
+  onStartTapConnect,
 }) => {
-  const [inspectorTab, setInspectorTab] = useState<'design' | 'prototype'>('design');
+  void _onSaveReusable;
+  void _onUpdateReusableMaster;
+  void _onDetachReusable;
+  void _onAddComponentVariant;
+  void _onSwitchElementVariant;
+  const [inspectorTab, setInspectorTab] = useState<'design' | 'prototype'>(
+    workspace.inspectorTab || (workspace.canvasMode === 'prototype' ? 'prototype' : 'design')
+  );
   const [copyTargetPageId, setCopyTargetPageId] = useState<string>('');
-  const [exportFormat, setExportFormat] = useState<'svg' | 'json' | 'html'>('svg');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportScale, setExportScale] = useState<1 | 2 | 3>(2);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (workspace.canvasMode === 'prototype') setInspectorTab('prototype');
+    else if (workspace.canvasMode === 'design') setInspectorTab('design');
+  }, [workspace.canvasMode]);
+
+  useEffect(() => {
+    if (workspace.inspectorTab) setInspectorTab(workspace.inspectorTab);
+  }, [workspace.inspectorTab]);
 
   useEffect(() => {
     if (!workspace.rightOpen) {
@@ -298,6 +340,40 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     );
   };
 
+  const renderVarBind = (path: BindablePropertyPath, expectedType?: VariableType, label?: string) => {
+    if (!onDispatch || !primary || selectedElements.length !== 1) return null;
+    return (
+      <VariableBindButton
+        project={project}
+        activePage={activePage}
+        path={path}
+        boundVariableId={primary.variableBindings?.[path]}
+        expectedType={expectedType}
+        label={label}
+        compact
+        onBind={(variableId) =>
+          onDispatch({
+            type: 'BIND_ELEMENT_VARIABLE',
+            elementId: primary.id,
+            path,
+            variableId,
+            expectedType,
+          })
+        }
+        onUnbind={() =>
+          onDispatch({
+            type: 'UNBIND_ELEMENT_VARIABLE',
+            elementId: primary.id,
+            path,
+          })
+        }
+        onOpenVariables={() => onUpdateWorkspace({ leftOpen: true, leftSection: 'variables' })}
+      />
+    );
+  };
+
+  const collections = project.variableCollections || [];
+
   const panelBody = (
     <div
       className={
@@ -326,30 +402,32 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
       {/* Header */}
       <div className="min-h-[44px] px-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-        {showElementInspector ? (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setInspectorTab('design')}
-              className={`h-8 px-2.5 rounded-md text-xs font-semibold cursor-pointer ${
-                inspectorTab === 'design' ? 'bg-slate-100 text-slate-950' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Design
-            </button>
-            <button
-              type="button"
-              onClick={() => setInspectorTab('prototype')}
-              className={`h-8 px-2.5 rounded-md text-xs font-semibold cursor-pointer ${
-                inspectorTab === 'prototype' ? 'bg-slate-100 text-slate-950' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Prototype
-            </button>
-          </div>
-        ) : (
-          <span className="text-xs font-bold text-slate-900">Screen &amp; Canvas</span>
-        )}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setInspectorTab('design');
+              onUpdateWorkspace({ inspectorTab: 'design' });
+            }}
+            className={`h-8 px-2.5 rounded-md text-xs font-semibold cursor-pointer ${
+              inspectorTab === 'design' ? 'bg-slate-100 text-slate-950' : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            {showElementInspector ? 'Design' : 'Screen'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setInspectorTab('prototype');
+              onUpdateWorkspace({ inspectorTab: 'prototype' });
+            }}
+            className={`h-8 px-2.5 rounded-md text-xs font-semibold cursor-pointer ${
+              inspectorTab === 'prototype' ? 'bg-slate-100 text-slate-950' : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            Prototype
+          </button>
+        </div>
         <button
           data-touch-target
           type="button"
@@ -364,6 +442,18 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       {/* Scrollable Inspector Body */}
       <div className="flex-1 min-h-0 overflow-y-auto studio-scroll text-xs">
         {!showElementInspector ? (
+          inspectorTab === 'prototype' && onDispatch ? (
+            <PrototypeInspectorSection
+              project={project}
+              activePage={activePage}
+              primaryElement={null}
+              selectedConnectionId={selectedConnectionId}
+              onSelectConnection={onSelectConnection}
+              onDispatch={onDispatch}
+              onLaunchPrototype={onLaunchPrototype}
+              onStartTapConnect={onStartTapConnect}
+            />
+          ) : (
           <div>
             <Section title="Active Screen">
               <label className="block space-y-1">
@@ -418,6 +508,75 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               </div>
             </Section>
 
+            {onDispatch && collections.length > 0 && (
+              <Section title="Variable Modes">
+                <div className="space-y-2">
+                  {collections.map((col) => {
+                    const globalModeId = project.activeVariableModes?.[col.id] || col.defaultModeId;
+                    const pageOverrideId = activePage.variableModeOverrides?.[col.id] || '';
+                    return (
+                      <div key={col.id} className="space-y-1 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                        <div className="text-[10px] font-semibold text-slate-700 truncate">{col.name}</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label className="space-y-0.5">
+                            <span className="text-[9px] text-slate-500">Global</span>
+                            <select
+                              aria-label={`${col.name} global mode`}
+                              value={globalModeId}
+                              onChange={(e) =>
+                                onDispatch({
+                                  type: 'SET_ACTIVE_VARIABLE_MODE',
+                                  collectionId: col.id,
+                                  modeId: e.target.value,
+                                })
+                              }
+                              className="w-full h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
+                            >
+                              {col.modes.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[9px] text-slate-500">This Page</span>
+                            <select
+                              aria-label={`${col.name} page mode`}
+                              value={pageOverrideId}
+                              onChange={(e) =>
+                                onDispatch({
+                                  type: 'SET_PAGE_VARIABLE_MODE',
+                                  pageId: activePage.id,
+                                  collectionId: col.id,
+                                  modeId: e.target.value || null,
+                                })
+                              }
+                              className="w-full h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
+                            >
+                              <option value="">Inherit</option>
+                              {col.modes.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => onUpdateWorkspace({ leftOpen: true, leftSection: 'variables' })}
+                    className="w-full h-7 rounded-md border border-slate-200 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Manage Variables &amp; Tokens
+                  </button>
+                </div>
+              </Section>
+            )}
+
             <Section title="Artboard & Grid">
               <div className="grid grid-cols-2 gap-1.5">
                 {(['portrait', 'landscape'] as const).map((ori) => (
@@ -463,7 +622,60 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   />
                   <span>Smart alignment guides</span>
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={workspace.showRulers}
+                    onChange={(e) => onUpdateWorkspace({ showRulers: e.target.checked })}
+                    className="accent-blue-600"
+                  />
+                  <span>Show rulers</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(workspace.showMinimap)}
+                    onChange={(e) => onUpdateWorkspace({ showMinimap: e.target.checked })}
+                    className="accent-blue-600"
+                  />
+                  <span>Show minimap</span>
+                </label>
               </div>
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <span className="text-[10px] font-semibold text-slate-500">Canvas Backdrop</span>
+                <div className="flex items-center gap-1.5">
+                  {CANVAS_BG_SWATCHES.map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      aria-label={`Set canvas backdrop ${swatch}`}
+                      onClick={() => onUpdateWorkspace({ canvasBackground: swatch })}
+                      style={{ backgroundColor: swatch }}
+                      className={`w-6 h-6 rounded border cursor-pointer ${
+                        (workspace.canvasBackground || '#E5E7EB').toLowerCase() === swatch.toLowerCase()
+                          ? 'border-blue-600 ring-2 ring-blue-500/30'
+                          : 'border-slate-300'
+                      }`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    aria-label="Custom canvas backdrop"
+                    value={workspace.canvasBackground || '#E5E7EB'}
+                    onChange={(e) => onUpdateWorkspace({ canvasBackground: e.target.value })}
+                    className="w-6 h-6 p-0 rounded border border-slate-300 bg-white cursor-pointer"
+                  />
+                </div>
+              </div>
+              {onOpenExport && (
+                <button
+                  type="button"
+                  onClick={onOpenExport}
+                  className="w-full h-8 mt-1 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Page / Frames...
+                </button>
+              )}
             </Section>
 
             <Section title="Global Brand Colors" defaultOpen={false}>
@@ -485,6 +697,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               />
             </Section>
           </div>
+          )
         ) : (
           <div>
             {/* Element Identity Bar */}
@@ -503,6 +716,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     {selectedElements.length} layers selected
                   </div>
                 )}
+                {renderVarBind('visible', 'boolean', 'Visibility')}
                 <button
                   type="button"
                   onClick={() => patchSelected((el) => ({ ...el, visible: !el.visible }))}
@@ -564,7 +778,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       );
                     })}
                   </div>
-                  {(selectedElements.length >= 2 || selectedElements.some((e) => e.groupId)) && (
+                  {(selectedElements.length >= 2 || selectedElements.some((e) => e.groupId || e.type === 'group')) && (
                     <div className="flex items-center gap-1 pt-0.5">
                       {selectedElements.length >= 3 && (
                         <>
@@ -593,7 +807,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                           <Group className="w-3 h-3" /> Group
                         </button>
                       )}
-                      {selectedElements.some((e) => e.groupId) && (
+                      {selectedElements.some((e) => e.groupId || e.type === 'group') && (
                         <button
                           type="button"
                           onClick={onUngroupSelected}
@@ -606,43 +820,28 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   )}
                 </div>
 
-                {/* Reusable Component Bar */}
-                {selectedElements.length === 1 && (
-                  <div className="px-3 py-2 border-b border-slate-200">
-                    {primary!.sourceComponentId ? (
-                      <div className="p-2 rounded-lg bg-purple-50 border border-purple-200 space-y-1.5">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-purple-900">
-                          <Component className="w-3.5 h-3.5 text-purple-600" />
-                          <span>Linked Component Instance</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onUpdateReusableMaster(primary!.id)}
-                            className="h-7 px-2 rounded bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <RefreshCw className="w-3 h-3" /> Push Master
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDetachReusable(primary!.id)}
-                            className="h-7 px-2 rounded border border-purple-300 bg-white hover:bg-purple-100 text-purple-800 text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Unlink className="w-3 h-3" /> Detach
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onSaveReusable(primary!.id, primary!.name, 'Custom')}
-                        className="w-full h-8 px-2.5 rounded-lg border border-slate-200 hover:border-purple-400 hover:bg-purple-50/40 text-[11px] font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Component className="w-3.5 h-3.5 text-purple-600" />
-                        <span>Create Reusable Component</span>
-                      </button>
-                    )}
-                  </div>
+                {/* Adaptive Component & Variant Inspector */}
+                {onDispatch && (
+                  <ComponentInspectorSection
+                    project={project}
+                    activePage={activePage}
+                    selectedElements={selectedElements}
+                    onDispatch={onDispatch}
+                    onSelectMainElement={onSelectMainElement}
+                    onOpenVariables={() => onUpdateWorkspace({ leftOpen: true, leftSection: 'variables' })}
+                    onBindVariable={(elementId, path, variableId, expectedType) =>
+                      onDispatch({
+                        type: 'BIND_ELEMENT_VARIABLE',
+                        elementId,
+                        path,
+                        variableId,
+                        expectedType,
+                      })
+                    }
+                    onUnbindVariable={(elementId, path) =>
+                      onDispatch({ type: 'UNBIND_ELEMENT_VARIABLE', elementId, path })
+                    }
+                  />
                 )}
 
                 {/* Position & Size */}
@@ -650,32 +849,84 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     {(
                       [
-                        { key: 'x', label: 'X', val: primary!.frame.x },
-                        { key: 'y', label: 'Y', val: primary!.frame.y },
-                        { key: 'width', label: 'W', val: primary!.frame.width },
-                        { key: 'height', label: 'H', val: primary!.frame.height },
+                        { key: 'x', label: 'X', val: primary!.frame.x, bind: null },
+                        { key: 'y', label: 'Y', val: primary!.frame.y, bind: null },
+                        { key: 'width', label: 'W', val: primary!.frame.width, bind: 'frame.width' as const },
+                        { key: 'height', label: 'H', val: primary!.frame.height, bind: 'frame.height' as const },
                       ] as const
                     ).map((dim) => (
-                      <label key={dim.key} className="flex items-center gap-1.5 px-2 h-8 rounded border border-slate-200 bg-slate-50 focus-within:bg-white focus-within:border-blue-500">
-                        <span className="text-[10px] font-mono font-bold text-slate-400 w-3">{dim.label}</span>
+                      <div key={dim.key} className="flex items-center gap-1 px-2 h-8 rounded border border-slate-200 bg-slate-50 focus-within:bg-white focus-within:border-blue-500">
+                        <span className="text-[10px] font-mono font-bold text-slate-400 w-3 shrink-0">{dim.label}</span>
                         <input
                           type="number"
+                          aria-label={dim.label}
                           value={Math.round(dim.val)}
                           onChange={(e) => {
                             const num = Number(e.target.value);
                             if (!Number.isFinite(num)) return;
+                            const minW = Math.max(4, primary!.frame.minWidth ?? 24);
+                            const minH = Math.max(2, primary!.frame.minHeight ?? 12);
                             const clamped =
                               dim.key === 'width'
-                                ? Math.max(24, num)
+                                ? Math.max(minW, num)
                                 : dim.key === 'height'
-                                ? Math.max(12, num)
+                                ? Math.max(minH, num)
                                 : num;
-                            patchSelected((el) => ({ ...el, frame: { ...el.frame, [dim.key]: Math.round(clamped) } }));
+                            const rounded = Math.round(clamped);
+                            if (
+                              selectedElements.length === 1 &&
+                              (dim.key === 'width' || dim.key === 'height') &&
+                              onResizeWithConstraints
+                            ) {
+                              onResizeWithConstraints(primary!.id, { [dim.key]: rounded });
+                            } else {
+                              patchSelected((el) => ({ ...el, frame: { ...el.frame, [dim.key]: rounded } }));
+                            }
                           }}
-                          className="w-full bg-transparent text-xs font-mono tabular-nums focus:outline-none"
+                          className="w-full min-w-0 bg-transparent text-xs font-mono tabular-nums focus:outline-none"
                         />
-                      </label>
+                        {dim.bind && renderVarBind(dim.bind, 'number', dim.label)}
+                      </div>
                     ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="flex-1 flex items-center gap-1.5 px-2 h-8 rounded border border-slate-200 bg-slate-50 focus-within:bg-white focus-within:border-blue-500">
+                      <RotateCw className="w-3 h-3 text-slate-400 shrink-0" />
+                      <input
+                        type="number"
+                        aria-label="Rotation degrees"
+                        value={Math.round(primary!.frame.rotation ?? 0)}
+                        onChange={(e) => {
+                          const num = Number(e.target.value);
+                          if (!Number.isFinite(num)) return;
+                          patchSelected((el) => ({
+                            ...el,
+                            frame: { ...el.frame, rotation: normalizeAngle(num) },
+                          }));
+                        }}
+                        className="w-full bg-transparent text-xs font-mono tabular-nums focus:outline-none"
+                      />
+                      <span className="text-[10px] font-mono text-slate-400">°</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => patchSelected((el) => ({ ...el, frame: { ...el.frame, rotation: 0 } }))}
+                      className="h-8 px-2 rounded border border-slate-200 hover:bg-slate-100 text-[10px] font-mono font-semibold text-slate-600 cursor-pointer"
+                    >
+                      0°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchSelected((el) => ({
+                          ...el,
+                          frame: { ...el.frame, rotation: normalizeAngle((el.frame.rotation ?? 0) + 90) },
+                        }))
+                      }
+                      className="h-8 px-2 rounded border border-slate-200 hover:bg-slate-100 text-[10px] font-mono font-semibold text-slate-600 cursor-pointer"
+                    >
+                      +90°
+                    </button>
                   </div>
                 </Section>
 
@@ -689,6 +940,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     onChangeColor={(hex, tok) => applyColorToken('background', 'backgroundToken', hex, tok)}
                     onToggleSavedColor={onToggleSavedColor}
                     onRecordRecentColor={onRecordRecentColor}
+                    variableControl={renderVarBind('appearance.background', 'color', 'Fill')}
                   />
                   <ColorTokenField
                     label="Text Color"
@@ -698,6 +950,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     onChangeColor={(hex, tok) => applyColorToken('textColor', 'textColorToken', hex, tok)}
                     onToggleSavedColor={onToggleSavedColor}
                     onRecordRecentColor={onRecordRecentColor}
+                    variableControl={renderVarBind('appearance.textColor', 'color', 'Text Color')}
                   />
                   <ColorTokenField
                     label="Border Color"
@@ -707,34 +960,47 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     onChangeColor={(hex, tok) => applyColorToken('borderColor', 'borderColorToken', hex, tok)}
                     onToggleSavedColor={onToggleSavedColor}
                     onRecordRecentColor={onRecordRecentColor}
+                    variableControl={renderVarBind('appearance.borderColor', 'color', 'Border Color')}
                   />
                   <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Border px</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-0.5">
+                        <span className="text-[10px] text-slate-500">Border px</span>
+                        {renderVarBind('appearance.borderWidth', 'number', 'Border Width')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Border px"
                         min={0}
                         max={12}
                         value={primary!.appearance.borderWidth}
                         onChange={(e) => patchAppearance({ borderWidth: Math.max(0, Number(e.target.value) || 0) }, ['borderWidth'])}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Radius px</span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-0.5">
+                        <span className="text-[10px] text-slate-500">Radius px</span>
+                        {renderVarBind('appearance.borderRadius', 'number', 'Radius')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Radius px"
                         min={0}
                         max={999}
                         value={primary!.appearance.borderRadius}
                         onChange={(e) => patchAppearance({ borderRadius: Math.max(0, Number(e.target.value) || 0) }, ['borderRadius'])}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Opacity %</span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-0.5">
+                        <span className="text-[10px] text-slate-500">Opacity %</span>
+                        {renderVarBind('appearance.opacity', 'number', 'Opacity')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Opacity %"
                         min={0}
                         max={100}
                         value={Math.round(primary!.appearance.opacity * 100)}
@@ -746,7 +1012,82 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         }
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Stroke Style</span>
+                      <select
+                        value={primary!.appearance.strokeStyle || 'solid'}
+                        onChange={(e) =>
+                          patchAppearance(
+                            { strokeStyle: e.target.value as 'solid' | 'dashed' | 'dotted' },
+                            ['strokeStyle']
+                          )
+                        }
+                        className="w-full h-8 px-1.5 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                      </select>
                     </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Blur px</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={40}
+                        value={primary!.appearance.blur ?? 0}
+                        onChange={(e) =>
+                          patchAppearance(
+                            { blur: Math.max(0, Math.min(40, Number(e.target.value) || 0)) },
+                            ['blur']
+                          )
+                        }
+                        className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
+                      />
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-500">Per-corner Radius</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (primary!.appearance.cornerRadii) {
+                            patchAppearance({ cornerRadii: undefined }, ['cornerRadii']);
+                          } else {
+                            const r = primary!.appearance.borderRadius || 0;
+                            patchAppearance({ cornerRadii: { tl: r, tr: r, br: r, bl: r } }, ['cornerRadii']);
+                          }
+                        }}
+                        className="text-[10px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {primary!.appearance.cornerRadii ? 'Use uniform' : 'Split corners'}
+                      </button>
+                    </div>
+                    {primary!.appearance.cornerRadii && (
+                      <div className="grid grid-cols-4 gap-1">
+                        {(['tl', 'tr', 'br', 'bl'] as const).map((corner) => (
+                          <label key={corner} className="space-y-0.5">
+                            <span className="text-[9px] font-mono uppercase text-slate-400">{corner}</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={999}
+                              value={primary!.appearance.cornerRadii?.[corner] ?? 0}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value) || 0);
+                                const cur = primary!.appearance.cornerRadii || { tl: 0, tr: 0, br: 0, bl: 0 };
+                                patchAppearance({ cornerRadii: { ...cur, [corner]: val } }, ['cornerRadii']);
+                              }}
+                              className="w-full h-7 px-1.5 rounded border border-slate-200 text-[11px] font-mono tabular-nums"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1">
@@ -778,43 +1119,59 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
                 {/* Content */}
                 <Section title="Content">
-                  <label className="block space-y-1">
-                    <span className="text-[10px] text-slate-500">Title / Label</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-slate-500">Title / Label</span>
+                      {renderVarBind('content.title', undefined, 'Title')}
+                    </div>
                     <input
                       type="text"
+                      aria-label="Title / Label"
                       value={primary!.content.title || ''}
                       onChange={(e) => patchContent({ title: e.target.value }, 'title')}
                       className="w-full h-8 px-2 rounded border border-slate-200 text-xs"
                     />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[10px] text-slate-500">Subtitle / Metric Value</span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-slate-500">Subtitle / Metric Value</span>
+                      {renderVarBind('content.subtitle', undefined, 'Subtitle')}
+                    </div>
                     <input
                       type="text"
+                      aria-label="Subtitle / Metric Value"
                       value={primary!.content.subtitle || ''}
                       onChange={(e) => patchContent({ subtitle: e.target.value }, 'subtitle')}
                       className="w-full h-8 px-2 rounded border border-slate-200 text-xs"
                     />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[10px] text-slate-500">Body Copy</span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-slate-500">Body Copy</span>
+                      {renderVarBind('content.body', undefined, 'Body Copy')}
+                    </div>
                     <textarea
                       rows={2}
+                      aria-label="Body Copy"
                       value={primary!.content.body || ''}
                       onChange={(e) => patchContent({ body: e.target.value }, 'body')}
                       className="w-full p-2 rounded border border-slate-200 text-xs"
                     />
-                  </label>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Button Text</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-slate-500">Button Text</span>
+                        {renderVarBind('content.buttonText', undefined, 'Button Text')}
+                      </div>
                       <input
                         type="text"
+                        aria-label="Button Text"
                         value={primary!.content.buttonText || ''}
                         onChange={(e) => patchContent({ buttonText: e.target.value }, 'buttonText')}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs"
                       />
-                    </label>
+                    </div>
                     <label className="space-y-1">
                       <span className="text-[10px] text-slate-500">Placeholder</span>
                       <input
@@ -841,6 +1198,41 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         className="w-full p-2 rounded border border-slate-200 text-[11px] font-mono"
                       />
                     </label>
+                  )}
+
+                  {primary!.type === 'vector' && (
+                    <label className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(primary!.content.vectorClosed)}
+                        onChange={(e) => patchContent({ vectorClosed: e.target.checked }, 'vectorClosed')}
+                        className="accent-blue-600"
+                      />
+                      <span>Closed path</span>
+                    </label>
+                  )}
+
+                  {primary!.type === 'arrow' && (
+                    <div className="flex items-center gap-4 text-[11px] text-slate-700 pt-1">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(primary!.content.arrowStart)}
+                          onChange={(e) => patchContent({ arrowStart: e.target.checked }, 'arrowStart')}
+                          className="accent-blue-600"
+                        />
+                        <span>Start head</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={primary!.content.arrowEnd !== false}
+                          onChange={(e) => patchContent({ arrowEnd: e.target.checked }, 'arrowEnd')}
+                          className="accent-blue-600"
+                        />
+                        <span>End head</span>
+                      </label>
+                    </div>
                   )}
 
                   {(primary!.type === 'image' || primary!.type === 'avatar') && (
@@ -888,12 +1280,106 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                           <option value="fill">Fill</option>
                         </select>
                       </div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="font-semibold text-slate-600">Crop &amp; Focal Offset</span>
+                          <button
+                            type="button"
+                            onClick={() => patchAppearance({ crop: undefined }, ['crop'])}
+                            className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                        <label className="block space-y-0.5">
+                          <div className="flex justify-between text-[9px] text-slate-500 font-mono">
+                            <span>Zoom</span>
+                            <span>{(primary!.appearance.crop?.zoom ?? 1).toFixed(2)}x</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={2.5}
+                            step={0.05}
+                            value={primary!.appearance.crop?.zoom ?? 1}
+                            onChange={(e) => {
+                              const cur = primary!.appearance.crop || { x: 0, y: 0, zoom: 1 };
+                              patchAppearance({ crop: { ...cur, zoom: Number(e.target.value) } }, ['crop']);
+                            }}
+                            className="w-full accent-blue-600"
+                          />
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block space-y-0.5">
+                            <span className="text-[9px] text-slate-500 font-mono">
+                              X {primary!.appearance.crop?.x ?? 0}%
+                            </span>
+                            <input
+                              type="range"
+                              min={-50}
+                              max={50}
+                              value={primary!.appearance.crop?.x ?? 0}
+                              onChange={(e) => {
+                                const cur = primary!.appearance.crop || { x: 0, y: 0, zoom: 1 };
+                                patchAppearance({ crop: { ...cur, x: Number(e.target.value) } }, ['crop']);
+                              }}
+                              className="w-full accent-blue-600"
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[9px] text-slate-500 font-mono">
+                              Y {primary!.appearance.crop?.y ?? 0}%
+                            </span>
+                            <input
+                              type="range"
+                              min={-50}
+                              max={50}
+                              value={primary!.appearance.crop?.y ?? 0}
+                              onChange={(e) => {
+                                const cur = primary!.appearance.crop || { x: 0, y: 0, zoom: 1 };
+                                patchAppearance({ crop: { ...cur, y: Number(e.target.value) } }, ['crop']);
+                              }}
+                              className="w-full accent-blue-600"
+                            />
+                          </label>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </Section>
 
                 {/* Typography */}
                 <Section title="Typography" defaultOpen={false}>
+                  {(project.designSystem.textStyles || []).length > 0 && (
+                    <label className="block space-y-1">
+                      <span className="text-[10px] text-slate-500">Shared Text Style</span>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const st = (project.designSystem.textStyles || []).find((s) => s.id === e.target.value);
+                          if (!st) return;
+                          patchAppearance(
+                            {
+                              fontFamilyOverride: st.fontFamily,
+                              fontSize: st.fontSize,
+                              fontWeight: st.fontWeight,
+                              lineHeight: st.lineHeight,
+                              letterSpacing: st.letterSpacing,
+                            },
+                            ['fontFamilyOverride', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']
+                          );
+                        }}
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="">Apply saved style...</option>
+                        {(project.designSystem.textStyles || []).map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name} ({st.fontSize}px)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="block space-y-1">
                     <span className="text-[10px] text-slate-500">Text Preset</span>
                     <select
@@ -922,9 +1408,13 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       ))}
                     </select>
                   </label>
-                  <label className="block space-y-1">
-                    <span className="text-[10px] text-slate-500">Font Family Override</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-slate-500">Font Family Override</span>
+                      {renderVarBind('appearance.fontFamilyOverride', 'string', 'Font Family')}
+                    </div>
                     <select
+                      aria-label="Font Family Override"
                       value={primary!.appearance.fontFamilyOverride || ''}
                       onChange={(e) =>
                         patchAppearance(
@@ -939,22 +1429,30 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         <option key={f} value={f}>{f}</option>
                       ))}
                     </select>
-                  </label>
+                  </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Size</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-0.5">
+                        <span className="text-[10px] text-slate-500">Size</span>
+                        {renderVarBind('appearance.fontSize', 'number', 'Font Size')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Font Size"
                         min={8}
                         max={96}
                         value={primary!.appearance.fontSize}
                         onChange={(e) => patchAppearance({ fontSize: Math.max(8, Number(e.target.value) || 12) }, ['fontSize'])}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Weight</span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-0.5">
+                        <span className="text-[10px] text-slate-500">Weight</span>
+                        {renderVarBind('appearance.fontWeight', undefined, 'Font Weight')}
+                      </div>
                       <select
+                        aria-label="Font Weight"
                         value={primary!.appearance.fontWeight}
                         onChange={(e) => patchAppearance({ fontWeight: e.target.value as '400' | '500' | '600' | '700' }, ['fontWeight'])}
                         className="w-full h-8 px-1 rounded border border-slate-200 bg-white text-xs"
@@ -964,7 +1462,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         <option value="600">Semibold</option>
                         <option value="700">Bold</option>
                       </select>
-                    </label>
+                    </div>
                     <label className="space-y-1">
                       <span className="text-[10px] text-slate-500">Align</span>
                       <select
@@ -975,6 +1473,81 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         <option value="left">Left</option>
                         <option value="center">Center</option>
                         <option value="right">Right</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-slate-500">Line Height</span>
+                        {renderVarBind('appearance.lineHeight', 'number', 'Line Height')}
+                      </div>
+                      <input
+                        type="number"
+                        aria-label="Line Height"
+                        step={0.05}
+                        min={0.8}
+                        max={3}
+                        value={primary!.appearance.lineHeight ?? 1.4}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) patchAppearance({ lineHeight: Math.max(0.8, Math.min(3, v)) }, ['lineHeight']);
+                        }}
+                        className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-slate-500">Letter Spacing (em)</span>
+                        {renderVarBind('appearance.letterSpacing', 'number', 'Letter Spacing')}
+                      </div>
+                      <input
+                        type="number"
+                        aria-label="Letter Spacing"
+                        step={0.01}
+                        min={-0.2}
+                        max={0.5}
+                        value={primary!.appearance.letterSpacing ?? 0}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) patchAppearance({ letterSpacing: Math.max(-0.2, Math.min(0.5, v)) }, ['letterSpacing']);
+                        }}
+                        className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
+                      />
+                    </div>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Transform</span>
+                      <select
+                        value={primary!.appearance.textTransform || 'none'}
+                        onChange={(e) =>
+                          patchAppearance(
+                            { textTransform: e.target.value as 'none' | 'uppercase' | 'lowercase' | 'capitalize' },
+                            ['textTransform']
+                          )
+                        }
+                        className="w-full h-8 px-1.5 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="none">None</option>
+                        <option value="uppercase">Uppercase</option>
+                        <option value="lowercase">Lowercase</option>
+                        <option value="capitalize">Capitalize</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Decoration</span>
+                      <select
+                        value={primary!.appearance.textDecoration || 'none'}
+                        onChange={(e) =>
+                          patchAppearance(
+                            { textDecoration: e.target.value as 'none' | 'underline' | 'line-through' },
+                            ['textDecoration']
+                          )
+                        }
+                        className="w-full h-8 px-1.5 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="none">None</option>
+                        <option value="underline">Underline</option>
+                        <option value="line-through">Strikethrough</option>
                       </select>
                     </label>
                   </div>
@@ -1028,30 +1601,150 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
                     </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Padding px</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-slate-500">Padding px</span>
+                        {renderVarBind('layout.padding', 'number', 'Padding')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Padding px"
                         min={0}
                         max={96}
                         value={primary!.layout.padding}
                         onChange={(e) => patchLayout({ padding: Math.max(0, Number(e.target.value) || 0) }, 'padding')}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] text-slate-500">Gap px</span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-slate-500">Gap px</span>
+                        {renderVarBind('layout.gap', 'number', 'Gap')}
+                      </div>
                       <input
                         type="number"
+                        aria-label="Gap px"
                         min={0}
                         max={96}
                         value={primary!.layout.gap}
                         onChange={(e) => patchLayout({ gap: Math.max(0, Number(e.target.value) || 0) }, 'gap')}
                         className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono tabular-nums"
                       />
+                    </div>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Justify</span>
+                      <select
+                        value={primary!.layout.justifyContent}
+                        onChange={(e) =>
+                          patchLayout(
+                            { justifyContent: e.target.value as CanvasElement['layout']['justifyContent'] },
+                            'justifyContent'
+                          )
+                        }
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="flex-start">Start</option>
+                        <option value="center">Center</option>
+                        <option value="space-between">Space Between</option>
+                        <option value="flex-end">End</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Align</span>
+                      <select
+                        value={primary!.layout.alignItems}
+                        onChange={(e) =>
+                          patchLayout(
+                            { alignItems: e.target.value as CanvasElement['layout']['alignItems'] },
+                            'alignItems'
+                          )
+                        }
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="stretch">Stretch</option>
+                        <option value="flex-start">Start</option>
+                        <option value="center">Center</option>
+                        <option value="flex-end">End</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Width Sizing</span>
+                      <select
+                        value={primary!.layout.widthSizing || 'fixed'}
+                        onChange={(e) =>
+                          patchLayout({ widthSizing: e.target.value as 'fixed' | 'fill' | 'hug' }, 'widthSizing')
+                        }
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="fixed">Fixed</option>
+                        <option value="fill">Fill</option>
+                        <option value="hug">Hug</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-500">Height Sizing</span>
+                      <select
+                        value={primary!.layout.heightSizing || 'fixed'}
+                        onChange={(e) =>
+                          patchLayout({ heightSizing: e.target.value as 'fixed' | 'fill' | 'hug' }, 'heightSizing')
+                        }
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="fixed">Fixed</option>
+                        <option value="fill">Fill</option>
+                        <option value="hug">Hug</option>
+                      </select>
                     </label>
                   </div>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={
+                        primary!.type === 'frame'
+                          ? primary!.layout.clipContent !== false
+                          : Boolean(primary!.layout.clipContent)
+                      }
+                      onChange={(e) => patchLayout({ clipContent: e.target.checked }, 'clipContent')}
+                      className="accent-blue-600"
+                    />
+                    <span>Clip content</span>
+                  </label>
                 </Section>
+
+                {onDispatch &&
+                  selectedElements.length === 1 &&
+                  isContainerElementType(primary!.type) &&
+                  collections.length > 0 && (
+                    <Section title="Frame Variable Mode" defaultOpen={false}>
+                      <div className="space-y-1.5">
+                        {collections.map((col) => (
+                          <div key={col.id} className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-slate-600 truncate">{col.name}</span>
+                            <select
+                              aria-label={`Frame ${col.name} mode`}
+                              value={primary!.variableModeOverrides?.[col.id] || ''}
+                              onChange={(e) =>
+                                onDispatch({
+                                  type: 'SET_ELEMENT_VARIABLE_MODE',
+                                  elementId: primary!.id,
+                                  collectionId: col.id,
+                                  modeId: e.target.value || null,
+                                })
+                              }
+                              className="h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px] max-w-[130px]"
+                            >
+                              <option value="">Inherit</option>
+                              {col.modes.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    </Section>
+                  )}
 
                 {/* Constraints & Responsive */}
                 <Section title="Constraints & Visibility" defaultOpen={false}>
@@ -1135,35 +1828,72 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 {/* Export & Actions */}
                 <Section title="Export & Actions" defaultOpen={false}>
                   {selectedElements.length === 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        value={exportFormat}
-                        onChange={(e) => setExportFormat(e.target.value as 'svg' | 'json' | 'html')}
-                        className="h-8 px-2 rounded border border-slate-200 bg-white text-xs uppercase font-mono"
-                      >
-                        <option value="svg">SVG</option>
-                        <option value="html">HTML</option>
-                        <option value="json">JSON</option>
-                      </select>
-                      {exportFormat === 'svg' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
                         <select
-                          value={exportScale}
-                          onChange={(e) => setExportScale(Number(e.target.value) as 1 | 2 | 3)}
-                          className="h-8 px-2 rounded border border-slate-200 bg-white text-xs font-mono"
+                          aria-label="Export format"
+                          value={exportFormat}
+                          onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
+                          className="h-8 px-1.5 rounded border border-slate-200 bg-white text-xs font-mono"
                         >
-                          <option value={1}>1x</option>
-                          <option value={2}>2x</option>
-                          <option value={3}>3x</option>
+                          <option value="png">PNG</option>
+                          <option value="jpeg">JPEG</option>
+                          <option value="svg">SVG</option>
+                          <option value="pdf">PDF</option>
+                          <option value="android_xml">Android XML</option>
+                          <option value="html">HTML</option>
+                          <option value="json">JSON</option>
                         </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => exportElementFile(primary!, exportFormat, exportScale)}
-                        className="flex-1 h-8 px-2.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" /> Export
-                      </button>
+                        {(exportFormat === 'png' || exportFormat === 'jpeg' || exportFormat === 'svg' || exportFormat === 'pdf') && (
+                          <select
+                            aria-label="Export scale"
+                            value={exportScale}
+                            onChange={(e) => setExportScale(Number(e.target.value) as 1 | 2 | 3)}
+                            className="h-8 px-1.5 rounded border border-slate-200 bg-white text-xs font-mono"
+                          >
+                            <option value={1}>1x</option>
+                            <option value={2}>2x</option>
+                            <option value={3}>3x</option>
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          disabled={exporting}
+                          onClick={async () => {
+                            setExporting(true);
+                            setExportError(null);
+                            try {
+                              const resolvedMap = resolvePageElementsWithVariables(activePage.elements, project, activePage);
+                              const resolvedList = activePage.elements.map((e) => resolvedMap.get(e.id) || e);
+                              await exportElementFile(
+                                resolvedMap.get(primary!.id) || primary!,
+                                resolvedList,
+                                project.designSystem,
+                                exportFormat,
+                                exportScale
+                              );
+                            } catch (err) {
+                              setExportError(err instanceof Error ? err.message : 'Export failed');
+                            } finally {
+                              setExporting(false);
+                            }
+                          }}
+                          className="flex-1 h-8 px-2.5 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" /> {exporting ? '...' : 'Export'}
+                        </button>
+                      </div>
+                      {exportError && <p className="text-[10px] text-rose-600 m-0">{exportError}</p>}
                     </div>
+                  )}
+                  {onOpenExport && (
+                    <button
+                      type="button"
+                      onClick={onOpenExport}
+                      className="w-full h-8 px-2.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> Open Export Modal / Multi-Frame...
+                    </button>
                   )}
 
                   {project.pages.length > 1 && (
@@ -1217,96 +1947,18 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             ) : (
               /* PROTOTYPE TAB */
               <div>
-                <Section title="On Tap Interaction">
-                  <label className="block space-y-1">
-                    <span className="text-[10px] text-slate-500">Action</span>
-                    <select
-                      value={primary!.advanced.interactionAction}
-                      onChange={(e) =>
-                        patchAdvanced({ interactionAction: e.target.value as InteractionActionType }, 'interactionAction')
-                      }
-                      className="w-full h-9 px-2 rounded border border-slate-300 bg-white text-xs"
-                    >
-                      {INTERACTION_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {primary!.advanced.interactionAction === 'navigate' && (
-                    <>
-                      <label className="block space-y-1">
-                        <span className="text-[10px] text-slate-500">Destination Screen</span>
-                        <select
-                          value={primary!.advanced.targetPageId || ''}
-                          onChange={(e) => patchAdvanced({ targetPageId: e.target.value || undefined }, 'targetPageId')}
-                          className="w-full h-9 px-2 rounded border border-slate-300 bg-white text-xs"
-                        >
-                          <option value="">Choose screen...</option>
-                          {project.pages.map((p) => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block space-y-1">
-                        <span className="text-[10px] text-slate-500">Screen Transition</span>
-                        <select
-                          value={primary!.advanced.transition || 'fade'}
-                          onChange={(e) => patchAdvanced({ transition: e.target.value as ScreenTransitionType }, 'transition')}
-                          className="w-full h-9 px-2 rounded border border-slate-300 bg-white text-xs"
-                        >
-                          {TRANSITION_OPTIONS.map((t) => (
-                            <option key={t.value} value={t.value}>{t.label}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
-
-                  {primary!.advanced.interactionAction === 'toggle_visibility' && (
-                    <label className="block space-y-1">
-                      <span className="text-[10px] text-slate-500">Target Layer</span>
-                      <select
-                        value={primary!.advanced.targetElementId || ''}
-                        onChange={(e) => patchAdvanced({ targetElementId: e.target.value || undefined }, 'targetElementId')}
-                        className="w-full h-9 px-2 rounded border border-slate-300 bg-white text-xs"
-                      >
-                        <option value="">Choose layer...</option>
-                        {activePage.elements
-                          .filter((el) => el.id !== primary!.id)
-                          .map((el) => (
-                            <option key={el.id} value={el.id}>{el.name} ({el.type})</option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {(primary!.advanced.interactionAction === 'toast' || primary!.advanced.interactionAction === 'submit_form') && (
-                    <label className="block space-y-1">
-                      <span className="text-[10px] text-slate-500">Toast Message</span>
-                      <input
-                        type="text"
-                        value={primary!.advanced.toastMessage || ''}
-                        onChange={(e) => patchAdvanced({ toastMessage: e.target.value }, 'toastMessage')}
-                        placeholder="Saved successfully"
-                        className="w-full h-8 px-2 rounded border border-slate-200 text-xs"
-                      />
-                    </label>
-                  )}
-
-                  {primary!.advanced.interactionAction === 'external_url' && (
-                    <label className="block space-y-1">
-                      <span className="text-[10px] text-slate-500">Destination URL</span>
-                      <input
-                        type="url"
-                        value={primary!.advanced.externalUrl || ''}
-                        onChange={(e) => patchAdvanced({ externalUrl: e.target.value }, 'externalUrl')}
-                        placeholder="https://example.com"
-                        className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
-                      />
-                    </label>
-                  )}
-                </Section>
+                {onDispatch && (
+                  <PrototypeInspectorSection
+                    project={project}
+                    activePage={activePage}
+                    primaryElement={primary}
+                    selectedConnectionId={selectedConnectionId}
+                    onSelectConnection={onSelectConnection}
+                    onDispatch={onDispatch}
+                    onLaunchPrototype={onLaunchPrototype}
+                    onStartTapConnect={onStartTapConnect}
+                  />
+                )}
 
                 <Section title="Hover & Press Feedback">
                   <label className="block space-y-1">

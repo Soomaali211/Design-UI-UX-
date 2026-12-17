@@ -1,25 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowUpRight,
   Box,
   Check,
   ChevronDown,
+  Circle,
   Component,
+  Download,
   FolderPlus,
   Frame,
   Grid,
   Hand,
   Image as ImageIcon,
   LayoutTemplate,
+  Magnet,
+  Map as MapIcon,
   Maximize2,
   MessageSquare,
   Minimize2,
+  Minus,
   MoreHorizontal,
   MousePointer2,
   Move,
   PanelBottom,
   PanelLeft,
   PanelRight,
+  PenTool,
   Play,
   RectangleHorizontal,
   Redo2,
@@ -28,32 +35,40 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Square,
   Trash2,
   Type,
   Undo2,
+  Variable,
   ZoomIn,
   ZoomOut,
-  Magnet,
 } from 'lucide-react';
 import { CanvasToolId, SavedProjectSummary, WorkspaceState } from '../types/studio';
 import { WorkspaceLayoutMode } from '../utils/workspaceLayout';
+
+export const CANVAS_BG_SWATCHES = ['#E5E7EB', '#F3F4F6', '#DCE3EC', '#1E2128', '#111318'];
 
 export const CANVAS_TOOLS: { id: CanvasToolId; label: string; short: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'select', label: 'Select (V)', short: 'Select', icon: MousePointer2 },
   { id: 'move', label: 'Move (M)', short: 'Move', icon: Move },
   { id: 'pan', label: 'Hand / Pan (H)', short: 'Pan', icon: Hand },
   { id: 'frame', label: 'Frame (F)', short: 'Frame', icon: Frame },
+  { id: 'rectangle', label: 'Rectangle (R)', short: 'Rect', icon: Square },
+  { id: 'ellipse', label: 'Ellipse (O)', short: 'Ellipse', icon: Circle },
+  { id: 'line', label: 'Line (L)', short: 'Line', icon: Minus },
+  { id: 'arrow', label: 'Arrow (A)', short: 'Arrow', icon: ArrowUpRight },
+  { id: 'pen', label: 'Pen / Vector (P)', short: 'Pen', icon: PenTool },
   { id: 'section', label: 'Section (S)', short: 'Section', icon: LayoutTemplate },
   { id: 'container', label: 'Container', short: 'Box', icon: Box },
-  { id: 'shapes', label: 'Shape / Card (R)', short: 'Card', icon: Square },
+  { id: 'shapes', label: 'Card Block', short: 'Card', icon: Square },
   { id: 'text', label: 'Text (T)', short: 'Text', icon: Type },
   { id: 'button', label: 'Button (B)', short: 'Button', icon: RectangleHorizontal },
   { id: 'image', label: 'Image (I)', short: 'Image', icon: ImageIcon },
-  { id: 'components', label: 'Components (C)', short: 'Assets', icon: Component },
-  { id: 'comment', label: 'Comment (N)', short: 'Note', icon: MessageSquare },
+  { id: 'components', label: 'Components', short: 'Assets', icon: Component },
+  { id: 'comment', label: 'Comment (C)', short: 'Note', icon: MessageSquare },
 ];
 
 export interface StudioTopToolbarProps {
@@ -65,14 +80,16 @@ export interface StudioTopToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   saveFlash: boolean;
+  autosaveStatus?: 'idle' | 'saving' | 'saved';
   aiDrawerOpen: boolean;
   onUndo: () => void;
   onRedo: () => void;
   onSaveProject: () => void;
+  onOpenExport: () => void;
   onOpenNewProjectHub: () => void;
   onLoadProject: (id: string) => void;
   onDeleteSavedProject: (id: string) => void;
-  onSelectTool: (tool: CanvasToolId) => void;
+  onSelectTool?: (tool: CanvasToolId) => void;
   onUpdateWorkspace: (patch: Partial<WorkspaceState>) => void;
   onFitZoom: () => void;
   onRestoreDefaultWorkspace: () => void;
@@ -90,14 +107,15 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
   canUndo,
   canRedo,
   saveFlash,
+  autosaveStatus = 'idle',
   aiDrawerOpen,
   onUndo,
   onRedo,
   onSaveProject,
+  onOpenExport,
   onOpenNewProjectHub,
   onLoadProject,
   onDeleteSavedProject,
-  onSelectTool,
   onUpdateWorkspace,
   onFitZoom,
   onRestoreDefaultWorkspace,
@@ -108,31 +126,34 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState<{ top: number; left: number; right: number }>({ top: 52, left: 8, right: 8 });
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{ top: number; left: number; right: number }>({ top: 48, left: 8, right: 8 });
   const projectBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const viewBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!projectMenuOpen) setConfirmDeleteId(null);
   }, [projectMenuOpen]);
 
   const isCompact = layoutMode === 'compact';
-  const isWide = layoutMode === 'wide';
 
   useEffect(() => {
-    if (!projectMenuOpen && !moreMenuOpen) return;
+    if (!projectMenuOpen && !moreMenuOpen && !viewMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setProjectMenuOpen(false);
         setMoreMenuOpen(false);
+        setViewMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectMenuOpen, moreMenuOpen]);
+  }, [projectMenuOpen, moreMenuOpen, viewMenuOpen]);
 
   const toggleProjectMenu = () => {
     setMoreMenuOpen(false);
+    setViewMenuOpen(false);
     if (!projectMenuOpen && projectBtnRef.current) {
       const rect = projectBtnRef.current.getBoundingClientRect();
       setMenuAnchor({
@@ -146,6 +167,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
 
   const toggleMoreMenu = () => {
     setProjectMenuOpen(false);
+    setViewMenuOpen(false);
     if (!moreMenuOpen && moreBtnRef.current) {
       const rect = moreBtnRef.current.getBoundingClientRect();
       setMenuAnchor({
@@ -157,19 +179,35 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
     setMoreMenuOpen((v) => !v);
   };
 
+  const toggleViewMenu = () => {
+    setProjectMenuOpen(false);
+    setMoreMenuOpen(false);
+    if (!viewMenuOpen && viewBtnRef.current) {
+      const rect = viewBtnRef.current.getBoundingClientRect();
+      setMenuAnchor({
+        top: Math.min(window.innerHeight - 260, rect.bottom + 6),
+        left: 8,
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    }
+    setViewMenuOpen((v) => !v);
+  };
+
+  const canvasBg = workspace.canvasBackground || '#E5E7EB';
+
   return (
-    <header className="bg-[#181A1F] text-slate-100 border-b border-[#2D313B] shrink-0 select-none z-30">
-      {/* Row 1: Primary Figma-style Chrome Bar */}
-      <div className="min-h-[48px] px-1.5 sm:px-3 py-0.5 flex items-center justify-between gap-1.5">
+    <header className="h-11 box-border bg-[#181A1F] text-slate-100 border-b border-[#2D313B] shrink-0 select-none z-30">
+      {/* Single Compact 44px Chrome Bar */}
+      <div className="h-full px-1.5 sm:px-2.5 flex items-center justify-between gap-1">
         {/* Left Cluster: Brand, Project Switcher, Undo/Redo */}
-        <div className="flex items-center gap-1 min-w-0 flex-1">
+        <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-1">
           <button
             data-touch-target
             type="button"
             onClick={onOpenNewProjectHub}
             title="All Projects"
             aria-label="Open Projects Hub"
-            className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white font-display font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            className="h-8 w-8 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white font-display font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
             F
           </button>
@@ -180,13 +218,13 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             type="button"
             onClick={toggleProjectMenu}
             aria-expanded={projectMenuOpen}
-            className="h-9 sm:h-8 px-2 rounded-lg hover:bg-[#252932] text-left flex items-center gap-1.5 min-w-0 max-w-[160px] sm:max-w-[240px] cursor-pointer transition-colors"
+            className="h-8 px-1.5 sm:px-2 rounded-lg hover:bg-[#252932] text-left flex items-center gap-1 min-w-0 max-w-[140px] sm:max-w-[220px] cursor-pointer transition-colors"
           >
             <span className="text-xs font-semibold text-slate-100 truncate">{projectName}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </button>
 
-          <div className="w-px h-5 bg-[#2D313B] mx-0.5 shrink-0 hidden sm:block" />
+          <div className="w-px h-4 bg-[#2D313B] mx-0.5 shrink-0 hidden sm:block" />
 
           <div className="flex items-center shrink-0">
             <button
@@ -196,7 +234,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
               disabled={!canUndo}
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
-              className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-8 w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -207,20 +245,26 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
               disabled={!canRedo}
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
-              className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-8 w-8 rounded-lg hover:bg-[#252932] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center text-slate-200 cursor-pointer"
             >
               <Redo2 className="w-4 h-4" />
             </button>
           </div>
+
+          {!isCompact && (autosaveStatus === 'saving' || autosaveStatus === 'saved') && (
+            <span className="hidden lg:inline text-[11px] text-slate-400 ml-1.5 shrink-0">
+              {autosaveStatus === 'saving' ? 'Saving...' : 'Saved'}
+            </span>
+          )}
         </div>
 
-        {/* Center Cluster (Medium & Wide): Visual / Wireframe Toggle */}
+        {/* Center Cluster (Medium & Wide): Design / Prototype / Wireframe Toggle */}
         {!isCompact && (
           <div className="flex items-center bg-[#111317] border border-[#2D313B] rounded-lg p-0.5 shrink-0">
             <button
               type="button"
-              onClick={() => onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas' })}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+              onClick={() => onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas', inspectorTab: 'design' })}
+              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 workspace.previewMode === 'canvas' && workspace.canvasMode === 'design'
                   ? 'bg-[#2563EB] text-white'
                   : 'text-slate-400 hover:text-white'
@@ -230,8 +274,25 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             </button>
             <button
               type="button"
+              onClick={() =>
+                onUpdateWorkspace({
+                  canvasMode: 'prototype',
+                  previewMode: 'canvas',
+                  inspectorTab: 'prototype',
+                })
+              }
+              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                workspace.previewMode === 'canvas' && workspace.canvasMode === 'prototype'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Prototype
+            </button>
+            <button
+              type="button"
               onClick={() => onUpdateWorkspace({ canvasMode: 'wireframe', previewMode: 'canvas' })}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 workspace.previewMode === 'canvas' && workspace.canvasMode === 'wireframe'
                   ? 'bg-[#2563EB] text-white'
                   : 'text-slate-400 hover:text-white'
@@ -243,21 +304,49 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
         )}
 
         {/* Right Cluster */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {!isCompact && (
+            <>
+              <button
+                ref={viewBtnRef}
+                type="button"
+                onClick={toggleViewMenu}
+                aria-expanded={viewMenuOpen}
+                title="View, Grid, Rulers & Panels"
+                className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  viewMenuOpen ? 'bg-[#252932] text-white' : 'text-slate-300 hover:bg-[#252932] hover:text-white'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">View</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenExport}
+                title="Export PNG, SVG, PDF, Android XML"
+                className="h-8 px-2 rounded-lg text-[11px] font-semibold text-slate-200 hover:bg-[#252932] hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Export</span>
+              </button>
+            </>
+          )}
+
           <button
             data-touch-target
             type="button"
             onClick={onSaveProject}
             title="Save Project"
             aria-label="Save Project"
-            className={`h-9 sm:h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            className={`h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
               saveFlash
                 ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
                 : 'hover:bg-[#252932] text-slate-200'
             }`}
           >
             {saveFlash ? <Check className="w-4 h-4 text-emerald-400" /> : <Save className="w-4 h-4" />}
-            {!isCompact && <span>{saveFlash ? 'Saved' : 'Save'}</span>}
+            {!isCompact && <span className="hidden xl:inline">{saveFlash ? 'Saved' : 'Save'}</span>}
           </button>
 
           {!isCompact && (
@@ -293,14 +382,14 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
             }
             title="Run Interactive Prototype"
             aria-label="Run Interactive Prototype"
-            className={`h-9 w-9 sm:h-8 sm:w-auto sm:px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            className={`h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               workspace.previewMode === 'prototype'
                 ? 'bg-emerald-600 text-white'
                 : 'bg-[#2563EB] hover:bg-blue-500 text-white'
             }`}
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            {!isCompact && <span>Prototype</span>}
+            {!isCompact && <span className="hidden md:inline whitespace-nowrap">Play</span>}
           </button>
 
           {!isCompact && (
@@ -350,7 +439,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
               onClick={toggleMoreMenu}
               aria-expanded={moreMenuOpen}
               aria-label="More workspace options"
-              className="h-9 w-9 rounded-lg hover:bg-[#252932] text-slate-200 flex items-center justify-center cursor-pointer"
+              className="h-8 w-8 rounded-lg hover:bg-[#252932] text-slate-200 flex items-center justify-center cursor-pointer"
             >
               <MoreHorizontal className="w-5 h-5" />
             </button>
@@ -358,159 +447,132 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Wide Desktop Tool Strip (On compact/medium, tools move to floating Figma UI3 bottom dock) */}
-      {isWide && workspace.previewMode === 'canvas' && (
-        <div className="min-h-[40px] px-3 py-1 bg-[#20232A] border-t border-[#2D313B] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-          {/* Tools */}
-          <div className="flex items-center gap-0.5 shrink-0">
-            {CANVAS_TOOLS.map((tool) => {
-              const Icon = tool.icon;
-              const active = workspace.activeTool === tool.id;
-              return (
-                <button
-                  key={tool.id}
-                  type="button"
-                  onClick={() => onSelectTool(tool.id)}
-                  title={tool.label}
-                  className={`h-8 px-2 rounded-md text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#2563EB] text-white'
-                      : 'text-slate-300 hover:bg-[#2B303B] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span className="hidden 2xl:inline">{tool.short}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Portal: Desktop/Tablet View & Panels Menu */}
+      {viewMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[1100]" onClick={() => setViewMenuOpen(false)}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ top: menuAnchor.top, right: menuAnchor.right }}
+              className="fixed w-[248px] max-w-[calc(100vw-16px)] rounded-xl bg-[#1E2128] border border-[#323744] shadow-2xl text-slate-100 p-2 space-y-1.5 text-xs"
+            >
+              <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Canvas Aids
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><Grid className="w-3.5 h-3.5 text-slate-400" /> Grid</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.showGrid ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><Magnet className="w-3.5 h-3.5 text-slate-400" /> Snap &amp; Guides</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.snapToGrid ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><Ruler className="w-3.5 h-3.5 text-slate-400" /> Rulers</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.showRulers ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ showMinimap: !workspace.showMinimap })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><MapIcon className="w-3.5 h-3.5 text-slate-400" /> Minimap</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.showMinimap ? 'ON' : 'OFF'}</span>
+              </button>
 
-          {/* Zoom & View Guides */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ zoom: Math.max(0.25, Number((workspace.zoom - 0.1).toFixed(2))) })}
-              title="Zoom Out"
-              className="h-7 w-7 rounded hover:bg-[#2B303B] flex items-center justify-center text-slate-300 cursor-pointer"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ zoom: 1, panOffset: { x: 0, y: 0 } })}
-              title="Reset to 100%"
-              className="h-7 px-1.5 rounded hover:bg-[#2B303B] text-[11px] font-mono tabular-nums text-slate-200 cursor-pointer"
-            >
-              {Math.round(workspace.zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ zoom: Math.min(2, Number((workspace.zoom + 0.1).toFixed(2))) })}
-              title="Zoom In"
-              className="h-7 w-7 rounded hover:bg-[#2B303B] flex items-center justify-center text-slate-300 cursor-pointer"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onFitZoom}
-              title="Fit Artboard"
-              className="h-7 px-2 rounded hover:bg-[#2B303B] text-[11px] font-medium text-slate-300 cursor-pointer"
-            >
-              Fit
-            </button>
+              <div className="h-px bg-[#2D313B] my-1" />
+              <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Canvas Background
+              </div>
+              <div className="px-2 py-1 flex items-center gap-1.5">
+                {CANVAS_BG_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Set canvas background ${hex}`}
+                    onClick={() => onUpdateWorkspace({ canvasBackground: hex })}
+                    style={{ backgroundColor: hex }}
+                    className={`w-6 h-6 rounded-md border cursor-pointer ${
+                      canvasBg.toLowerCase() === hex.toLowerCase()
+                        ? 'border-blue-500 ring-2 ring-blue-500/40'
+                        : 'border-white/20'
+                    }`}
+                  />
+                ))}
+              </div>
 
-            <div className="w-px h-4 bg-[#2D313B] mx-1" />
-
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
-              title="Toggle Canvas Grid"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.showGrid ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <Grid className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
-              title="Toggle Rulers"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.showRulers ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <Ruler className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
-              title="Toggle Snap & Smart Guides"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.snapToGrid ? 'bg-[#2B303B] text-blue-400' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <Magnet className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="w-px h-4 bg-[#2D313B] mx-1" />
-
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
-              title="Toggle Layers & Assets Panel"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.leftOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <PanelLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
-              title="Toggle Pages & Flow Dock"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.bottomOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <PanelBottom className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
-              title="Toggle Properties Inspector"
-              className={`h-7 w-7 rounded flex items-center justify-center cursor-pointer ${
-                workspace.rightOpen ? 'bg-[#2B303B] text-white' : 'text-slate-400 hover:bg-[#2B303B]'
-              }`}
-            >
-              <PanelRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateWorkspace({
-                  isFullscreenCanvas: !workspace.isFullscreenCanvas,
-                  leftOpen: workspace.isFullscreenCanvas,
-                  rightOpen: workspace.isFullscreenCanvas,
-                  bottomOpen: false,
-                })
-              }
-              title={workspace.isFullscreenCanvas ? 'Show Panels' : 'Focus Canvas'}
-              className="h-7 w-7 rounded hover:bg-[#2B303B] text-slate-300 flex items-center justify-center cursor-pointer"
-            >
-              {workspace.isFullscreenCanvas ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={onRestoreDefaultWorkspace}
-              title="Reset Workspace Layout"
-              className="h-7 w-7 rounded hover:bg-[#2B303B] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+              <div className="h-px bg-[#2D313B] my-1" />
+              <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Panels
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ leftOpen: !workspace.leftOpen })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><PanelLeft className="w-3.5 h-3.5 text-slate-400" /> Layers &amp; Assets</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.leftOpen ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ rightOpen: !workspace.rightOpen })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><PanelRight className="w-3.5 h-3.5 text-slate-400" /> Inspector</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.rightOpen ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateWorkspace({ bottomOpen: !workspace.bottomOpen })}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2"><PanelBottom className="w-3.5 h-3.5 text-slate-400" /> Pages &amp; Flow</span>
+                <span className="text-[10px] font-mono text-slate-400">{workspace.bottomOpen ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateWorkspace({
+                    isFullscreenCanvas: !workspace.isFullscreenCanvas,
+                    leftOpen: workspace.isFullscreenCanvas,
+                    rightOpen: workspace.isFullscreenCanvas,
+                    bottomOpen: false,
+                  });
+                  setViewMenuOpen(false);
+                }}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center gap-2 cursor-pointer"
+              >
+                {workspace.isFullscreenCanvas ? <Minimize2 className="w-3.5 h-3.5 text-slate-400" /> : <Maximize2 className="w-3.5 h-3.5 text-slate-400" />}
+                <span>{workspace.isFullscreenCanvas ? 'Show Panels' : 'Focus Canvas'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onRestoreDefaultWorkspace();
+                  setViewMenuOpen(false);
+                }}
+                className="w-full h-8 px-2 rounded-lg hover:bg-[#292D36] flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+                <span>Reset Layout</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Portal: Project Switcher Dropdown */}
       {projectMenuOpen &&
@@ -632,14 +694,14 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
               className="fixed w-[248px] max-w-[calc(100vw-16px)] rounded-xl bg-[#1E2128] border border-[#323744] shadow-2xl text-slate-100 p-2 space-y-2"
             >
               {/* Mode Switch */}
-              <div className="grid grid-cols-2 gap-1 bg-[#14161B] p-1 rounded-lg border border-[#2D313B]">
+              <div className="grid grid-cols-3 gap-1 bg-[#14161B] p-1 rounded-lg border border-[#2D313B]">
                 <button
                   type="button"
                   onClick={() => {
-                    onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas' });
+                    onUpdateWorkspace({ canvasMode: 'design', previewMode: 'canvas', inspectorTab: 'design' });
                     setMoreMenuOpen(false);
                   }}
-                  className={`min-h-[36px] rounded-md text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[36px] rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                     workspace.canvasMode === 'design' && workspace.previewMode === 'canvas'
                       ? 'bg-[#2563EB] text-white'
                       : 'text-slate-300'
@@ -650,10 +712,24 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    onUpdateWorkspace({ canvasMode: 'prototype', previewMode: 'canvas', inspectorTab: 'prototype' });
+                    setMoreMenuOpen(false);
+                  }}
+                  className={`min-h-[36px] rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                    workspace.canvasMode === 'prototype' && workspace.previewMode === 'canvas'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  Prototype
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     onUpdateWorkspace({ canvasMode: 'wireframe', previewMode: 'canvas' });
                     setMoreMenuOpen(false);
                   }}
-                  className={`min-h-[36px] rounded-md text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[36px] rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                     workspace.canvasMode === 'wireframe' && workspace.previewMode === 'canvas'
                       ? 'bg-[#2563EB] text-white'
                       : 'text-slate-300'
@@ -700,6 +776,49 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                   type="button"
                   onClick={() => {
                     onUpdateWorkspace({
+                      leftOpen: true,
+                      rightOpen: false,
+                      bottomOpen: false,
+                      leftSection: 'components_library',
+                    });
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left font-medium text-purple-300"
+                >
+                  <Component className="w-4 h-4 text-purple-400" />
+                  <span>Components &amp; Libraries</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateWorkspace({
+                      leftOpen: true,
+                      rightOpen: false,
+                      bottomOpen: false,
+                      leftSection: 'variables',
+                    });
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left font-medium text-cyan-300"
+                >
+                  <Variable className="w-4 h-4 text-cyan-400" />
+                  <span>Variables &amp; Tokens</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenExport();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5 text-left font-medium text-blue-300"
+                >
+                  <Download className="w-4 h-4 text-blue-400" />
+                  <span>Export Design...</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateWorkspace({
                       previewMode: workspace.previewMode === 'responsive' ? 'canvas' : 'responsive',
                       bottomFullscreen: 'none',
                     });
@@ -736,7 +855,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateWorkspace({ showGrid: !workspace.showGrid })}
-                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
+                  className="w-full min-h-[36px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
                 >
                   <span className="flex items-center gap-2.5">
                     <Grid className="w-4 h-4 text-slate-400" />
@@ -747,7 +866,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
-                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
+                  className="w-full min-h-[36px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
                 >
                   <span className="flex items-center gap-2.5">
                     <Magnet className="w-4 h-4 text-slate-400" />
@@ -757,11 +876,39 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
+                  className="w-full min-h-[36px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Ruler className="w-4 h-4 text-slate-400" />
+                    Rulers
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">{workspace.showRulers ? 'ON' : 'OFF'}</span>
+                </button>
+                <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400">Backdrop</span>
+                  <div className="flex items-center gap-1">
+                    {CANVAS_BG_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Set backdrop ${hex}`}
+                        onClick={() => onUpdateWorkspace({ canvasBackground: hex })}
+                        style={{ backgroundColor: hex }}
+                        className={`w-5 h-5 rounded border ${
+                          canvasBg.toLowerCase() === hex.toLowerCase() ? 'border-blue-400 ring-1 ring-blue-400' : 'border-white/20'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
                   onClick={() => {
                     onRestoreDefaultWorkspace();
                     setMoreMenuOpen(false);
                   }}
-                  className="w-full min-h-[38px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5"
+                  className="w-full min-h-[36px] px-2.5 rounded-lg hover:bg-[#292D36] flex items-center gap-2.5"
                 >
                   <RotateCcw className="w-4 h-4 text-slate-400" />
                   <span>Reset Layout</span>

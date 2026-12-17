@@ -2,17 +2,26 @@ import { WorkspaceState } from '../types/studio';
 
 const WORKSPACE_STORAGE_KEY = 'forma_studio_workspace_v3';
 
+type ViewportBucket = 'compact' | 'medium' | 'wide';
+const BUCKET_RANK: Record<ViewportBucket, number> = { compact: 0, medium: 1, wide: 2 };
+
+function getViewportBucket(width: number): ViewportBucket {
+  if (width < 768) return 'compact';
+  if (width < 1200) return 'medium';
+  return 'wide';
+}
+
 export function getDefaultWorkspaceState(viewportWidth = 1280): WorkspaceState {
-  const isCompact = viewportWidth < 1024;
+  const isOverlay = viewportWidth < 1200;
   const isNarrow = viewportWidth < 768;
 
   return {
-    leftOpen: !isCompact,
-    leftWidth: 256,
+    leftOpen: !isOverlay,
+    leftWidth: 276,
     leftSection: 'components',
-    rightOpen: !isCompact,
+    rightOpen: !isOverlay,
     rightWidth: 304,
-    bottomOpen: !isNarrow && viewportWidth >= 1024,
+    bottomOpen: false,
     bottomHeight: 192,
     bottomTab: 'pages',
     bottomFullscreen: 'none',
@@ -21,12 +30,14 @@ export function getDefaultWorkspaceState(viewportWidth = 1280): WorkspaceState {
     activeTool: 'select',
     canvasMode: 'design',
     previewMode: 'canvas',
-    zoom: isNarrow ? 0.42 : isCompact ? 0.62 : 0.78,
+    zoom: isNarrow ? 0.28 : isOverlay ? 0.6 : 0.7,
     panOffset: { x: 0, y: 0 },
     showGrid: true,
     showRulers: !isNarrow,
     showGuides: true,
     snapToGrid: true,
+    showMinimap: !isOverlay,
+    canvasBackground: '#E5E7EB',
     isFullscreenCanvas: false,
     selectionTarget: 'canvas',
   };
@@ -34,21 +45,39 @@ export function getDefaultWorkspaceState(viewportWidth = 1280): WorkspaceState {
 
 export function loadWorkspaceState(): WorkspaceState {
   const width = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const isOverlay = width < 1200;
+  const isNarrow = width < 768;
   const defaults = getDefaultWorkspaceState(width);
   try {
     const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
     if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceState> & { _viewportBucket?: ViewportBucket };
+    const { _viewportBucket: savedBucket, ...rest } = parsed;
+    const currentBucket = getViewportBucket(width);
+    const narrowedFromLarger =
+      Boolean(savedBucket && BUCKET_RANK[savedBucket] > BUCKET_RANK[currentBucket]);
+    const bothSidebarsOpen = Boolean(rest.leftOpen && rest.rightOpen);
+    const shouldResetViewport = narrowedFromLarger || (isNarrow && typeof rest.zoom === 'number' && rest.zoom > 0.45);
     return {
       ...defaults,
-      ...parsed,
-      leftWidth: clamp(typeof parsed.leftWidth === 'number' ? parsed.leftWidth : defaults.leftWidth, 216, 380),
-      rightWidth: clamp(typeof parsed.rightWidth === 'number' ? parsed.rightWidth : defaults.rightWidth, 256, 420),
-      bottomHeight: clamp(typeof parsed.bottomHeight === 'number' ? parsed.bottomHeight : defaults.bottomHeight, 132, 420),
-      zoom: clamp(typeof parsed.zoom === 'number' ? parsed.zoom : defaults.zoom, 0.3, 1.6),
+      ...rest,
+      leftOpen: isNarrow || (isOverlay && (bothSidebarsOpen || narrowedFromLarger)) ? false : Boolean(rest.leftOpen ?? defaults.leftOpen),
+      rightOpen: isNarrow || (isOverlay && (bothSidebarsOpen || narrowedFromLarger)) ? false : Boolean(rest.rightOpen ?? defaults.rightOpen),
+      bottomOpen: isNarrow || narrowedFromLarger ? false : Boolean(rest.bottomOpen ?? defaults.bottomOpen),
+      showRulers: isNarrow ? false : Boolean(rest.showRulers ?? defaults.showRulers),
+      showMinimap: isNarrow ? false : Boolean(rest.showMinimap ?? defaults.showMinimap),
+      leftWidth: clamp(typeof rest.leftWidth === 'number' ? rest.leftWidth : defaults.leftWidth, 216, 380),
+      rightWidth: clamp(typeof rest.rightWidth === 'number' ? rest.rightWidth : defaults.rightWidth, 256, 420),
+      bottomHeight: clamp(typeof rest.bottomHeight === 'number' ? rest.bottomHeight : defaults.bottomHeight, 132, 420),
+      zoom: shouldResetViewport
+        ? defaults.zoom
+        : clamp(typeof rest.zoom === 'number' ? rest.zoom : defaults.zoom, 0.15, 3),
       panOffset:
-        parsed.panOffset && typeof parsed.panOffset.x === 'number' && typeof parsed.panOffset.y === 'number'
-          ? parsed.panOffset
+        !shouldResetViewport &&
+        rest.panOffset &&
+        typeof rest.panOffset.x === 'number' &&
+        typeof rest.panOffset.y === 'number'
+          ? rest.panOffset
           : defaults.panOffset,
       bottomFullscreen: 'none',
       isFullscreenCanvas: false,
@@ -60,7 +89,9 @@ export function loadWorkspaceState(): WorkspaceState {
 
 export function saveWorkspaceState(state: WorkspaceState): void {
   try {
-    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(state));
+    const width = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const payload = { ...state, _viewportBucket: getViewportBucket(width) };
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore quota errors
   }

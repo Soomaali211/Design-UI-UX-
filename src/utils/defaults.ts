@@ -104,6 +104,15 @@ export const ELEMENT_PALETTE: {
   category: ComponentPaletteCategory;
   defaultSize: { width: number; height: number };
 }[] = [
+  // Shapes & Vector
+  { type: 'frame', label: 'Frame', category: 'Shapes & Vector', defaultSize: { width: 390, height: 844 } },
+  { type: 'rectangle', label: 'Rectangle', category: 'Shapes & Vector', defaultSize: { width: 180, height: 120 } },
+  { type: 'ellipse', label: 'Ellipse', category: 'Shapes & Vector', defaultSize: { width: 120, height: 120 } },
+  { type: 'line', label: 'Line', category: 'Shapes & Vector', defaultSize: { width: 200, height: 4 } },
+  { type: 'arrow', label: 'Arrow', category: 'Shapes & Vector', defaultSize: { width: 200, height: 24 } },
+  { type: 'vector', label: 'Vector Path', category: 'Shapes & Vector', defaultSize: { width: 180, height: 140 } },
+  { type: 'group', label: 'Group', category: 'Shapes & Vector', defaultSize: { width: 240, height: 160 } },
+
   // Basic
   { type: 'heading', label: 'Heading', category: 'Basic', defaultSize: { width: 420, height: 56 } },
   { type: 'text', label: 'Paragraph Text', category: 'Basic', defaultSize: { width: 420, height: 96 } },
@@ -189,6 +198,8 @@ export function createDefaultDesignTokens(
     errorColor: '#EF4444',
     savedColors: ['#2563EB', '#0F766E', '#7C3AED', '#DC2626', '#0F172A', '#F59E0B'],
     recentColors: [],
+    tokens: [],
+    textStyles: [],
     radius: 12,
     shadow: 'subtle',
     spacingUnit: 8,
@@ -213,6 +224,22 @@ export function createElementFromType(
   const subtleBg = ds?.backgroundColor || (isDark ? '#17233D' : '#F8FAFC');
 
   const contentDefaults: Record<ElementType, CanvasElement['content']> = {
+    frame: { title: 'Frame' },
+    group: { title: 'Group' },
+    rectangle: { title: 'Rectangle' },
+    ellipse: { title: 'Ellipse' },
+    line: { title: 'Line' },
+    arrow: { title: 'Arrow', arrowStart: false, arrowEnd: true },
+    vector: {
+      title: 'Vector Path',
+      vectorPoints: [
+        { x: 0.5, y: 0.08 },
+        { x: 0.92, y: 0.88 },
+        { x: 0.08, y: 0.88 },
+      ],
+      vectorClosed: true,
+    },
+
     heading: { title: 'Section Title', subtitle: 'Clear visual hierarchy heading' },
     text: {
       title: 'Editorial Paragraph',
@@ -336,7 +363,13 @@ export function createElementFromType(
 
   const isPrimaryAction = type === 'button' || type === 'modal_trigger';
   const isContainer = isContainerElementType(type);
-  const bgToken = isPrimaryAction
+  const isGraphicPrimitive =
+    type === 'rectangle' || type === 'ellipse' || type === 'line' || type === 'arrow' || type === 'vector' || type === 'group';
+  const isStrokeOnlyPrimitive = type === 'line' || type === 'arrow';
+  const isShapePrimitive = type === 'rectangle' || type === 'ellipse' || type === 'vector';
+  const bgToken = isGraphicPrimitive
+    ? undefined
+    : isPrimaryAction
     ? 'primaryColor'
     : type === 'hero' || type === 'section' || type === 'container'
     ? 'backgroundColor'
@@ -357,8 +390,9 @@ export function createElementFromType(
       y: 40,
       width: paletteItem?.defaultSize.width ?? 360,
       height: paletteItem?.defaultSize.height ?? 160,
-      minWidth: type === 'divider' || type === 'spacer' ? 40 : 48,
-      minHeight: type === 'divider' ? 12 : type === 'spacer' ? 16 : 32,
+      rotation: 0,
+      minWidth: isStrokeOnlyPrimitive ? 16 : type === 'divider' || type === 'spacer' ? 40 : isShapePrimitive ? 8 : 48,
+      minHeight: isStrokeOnlyPrimitive ? 2 : type === 'divider' ? 12 : type === 'spacer' ? 16 : isShapePrimitive ? 8 : 32,
     },
     content: contentDefaults[type],
     layout: {
@@ -377,7 +411,9 @@ export function createElementFromType(
       gridCols: type === 'grid' || type === 'pricing' ? 3 : 1,
       gap: 16,
       padding:
-        type === 'divider' || type === 'spacer'
+        type === 'frame' || isGraphicPrimitive
+          ? 0
+          : type === 'divider' || type === 'spacer'
           ? 4
           : type === 'header' || type === 'navbar' || type === 'badge'
           ? 12
@@ -394,26 +430,54 @@ export function createElementFromType(
           : type === 'stack' || type === 'column'
           ? 'v_stack'
           : 'free',
+      clipContent: type === 'frame' ? true : undefined,
     },
     appearance: {
-      background: isPrimaryAction
-        ? primary
-        : type === 'badge'
-        ? accent
-        : type === 'hero' || type === 'section' || type === 'container' || type === 'spacer'
-        ? subtleBg
-        : type === 'divider'
-        ? 'transparent'
-        : surface,
+      background:
+        type === 'group' || isStrokeOnlyPrimitive || type === 'divider'
+          ? 'transparent'
+          : isShapePrimitive
+          ? '#DBEAFE'
+          : type === 'frame'
+          ? surface
+          : isPrimaryAction
+          ? primary
+          : type === 'badge'
+          ? accent
+          : type === 'hero' || type === 'section' || type === 'container' || type === 'spacer'
+          ? subtleBg
+          : surface,
       gradient: '',
       textColor: isPrimaryAction || type === 'badge' ? '#FFFFFF' : textCol,
-      borderColor: borderCol,
+      borderColor: isStrokeOnlyPrimitive || type === 'vector' ? primary : borderCol,
       backgroundToken: bgToken,
       textColorToken: isPrimaryAction || type === 'badge' ? undefined : 'textColor',
-      borderColorToken: 'borderColor',
-      borderWidth: isPrimaryAction || type === 'divider' || type === 'spacer' || type === 'heading' || type === 'text' ? 0 : 1,
-      borderRadius: type === 'button' || type === 'badge' ? Math.max(radius, 8) : type === 'divider' || type === 'spacer' ? 0 : radius,
-      shadow: type === 'divider' || type === 'spacer' || type === 'text' || type === 'heading' ? 'none' : ds?.shadow ?? 'subtle',
+      borderColorToken: isGraphicPrimitive ? undefined : 'borderColor',
+      borderWidth:
+        isStrokeOnlyPrimitive || type === 'vector'
+          ? 2
+          : type === 'rectangle' || type === 'ellipse' || type === 'frame'
+          ? 1
+          : type === 'group' || isPrimaryAction || type === 'divider' || type === 'spacer' || type === 'heading' || type === 'text'
+          ? 0
+          : 1,
+      strokeStyle: 'solid',
+      borderRadius:
+        type === 'ellipse'
+          ? 9999
+          : type === 'rectangle'
+          ? 8
+          : type === 'frame' || type === 'group' || isStrokeOnlyPrimitive || type === 'vector' || type === 'divider' || type === 'spacer'
+          ? 0
+          : type === 'button' || type === 'badge'
+          ? Math.max(radius, 8)
+          : radius,
+      shadow:
+        type === 'frame'
+          ? 'subtle'
+          : isGraphicPrimitive || type === 'divider' || type === 'spacer' || type === 'text' || type === 'heading'
+          ? 'none'
+          : ds?.shadow ?? 'subtle',
       opacity: 1,
       fontSize: type === 'hero' ? 28 : type === 'heading' ? 24 : type === 'stat_card' ? 22 : type === 'text' ? 15 : 14,
       fontWeight: type === 'hero' || type === 'header' || type === 'heading' ? '700' : '500',

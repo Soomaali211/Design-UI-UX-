@@ -11,6 +11,7 @@ interface ColorTokenFieldProps {
   onChangeColor: (hex: string, tokenKey?: DesignColorTokenKey) => void;
   onToggleSavedColor?: (hex: string) => void;
   onRecordRecentColor?: (hex: string) => void;
+  variableControl?: React.ReactNode;
 }
 
 const TOKEN_OPTIONS: { key: DesignColorTokenKey; label: string }[] = [
@@ -113,6 +114,7 @@ export const ColorTokenField: React.FC<ColorTokenFieldProps> = ({
   onChangeColor,
   onToggleSavedColor,
   onRecordRecentColor,
+  variableControl,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [format, setFormat] = useState<'HEX' | 'RGB' | 'HSL'>('HEX');
@@ -141,6 +143,7 @@ export const ColorTokenField: React.FC<ColorTokenFieldProps> = ({
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-slate-700">{label}</span>
         <div className="flex items-center gap-1">
+          {variableControl}
           {tokenKey && (
             <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
               {TOKEN_OPTIONS.find((t) => t.key === tokenKey)?.label || tokenKey}

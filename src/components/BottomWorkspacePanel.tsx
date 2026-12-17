@@ -23,6 +23,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { summarizePrototypeAction, TRIGGER_LABELS } from '../engine/PrototypeGraph';
 import { BottomWorkspaceTab, ProjectState, SitemapPage, WorkspaceState } from '../types/studio';
 import { validateProjectDesign } from '../utils/designValidator';
 import { PanelPresentation } from '../utils/workspaceLayout';
@@ -45,6 +46,8 @@ export interface BottomWorkspacePanelProps {
   onTogglePageLink: (fromPageId: string, toPageId: string) => void;
   onUpdateFlowEdgeLabel: (fromPageId: string, toPageId: string, label: string) => void;
   onSelectElement: (pageId: string, elementId: string) => void;
+  onSelectConnection?: (pageId: string, elementId: string, connectionId: string) => void;
+  onDeleteConnection?: (connectionId: string) => void;
 }
 
 type FullscreenCapableTab = 'pages' | 'wireframes' | 'user_flow';
@@ -80,6 +83,8 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
   onTogglePageLink,
   onUpdateFlowEdgeLabel,
   onSelectElement,
+  onSelectConnection,
+  onDeleteConnection,
 }) => {
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [editingPageName, setEditingPageName] = useState('');
@@ -96,10 +101,21 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
     [activePage.elements]
   );
 
-  const interactiveElements = useMemo(
-    () => activePage.elements.filter((el) => el.advanced.interactionAction !== 'none'),
-    [activePage.elements]
+  const graphConnections = useMemo(
+    () => project.prototypeConnections || [],
+    [project.prototypeConnections]
   );
+
+  const unmigratedLegacyElements = useMemo(() => {
+    const graphSourceIds = new Set(
+      graphConnections.filter((c) => c.sourcePageId === activePage.id).map((c) => c.sourceElementId)
+    );
+    return activePage.elements.filter(
+      (el) => el.advanced.interactionAction !== 'none' && !graphSourceIds.has(el.id)
+    );
+  }, [activePage.elements, activePage.id, graphConnections]);
+
+  const totalInteractionCount = graphConnections.length + unmigratedLegacyElements.length;
 
   const validationReport = useMemo(
     () => (workspace.bottomOpen && workspace.bottomTab === 'validation' ? validateProjectDesign(project) : null),
@@ -113,7 +129,7 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
     { id: 'pages', label: 'Pages', icon: FileText, count: project.pages.length },
     { id: 'wireframes', label: 'Wireframes', icon: LayoutGrid, count: activePage.elements.length },
     { id: 'user_flow', label: 'Flow', icon: GitBranch },
-    { id: 'interactions', label: 'Interactions', icon: Zap, count: interactiveElements.length },
+    { id: 'interactions', label: 'Interactions', icon: Zap, count: totalInteractionCount },
     { id: 'validation', label: 'Validate', icon: CheckCircle2 },
   ];
 
@@ -479,22 +495,80 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
     }
 
     if (workspace.bottomTab === 'interactions') {
-      if (interactiveElements.length === 0) {
+      if (totalInteractionCount === 0) {
         return (
           <div className="py-6 text-center text-xs text-slate-500">
-            No prototype interactions on &ldquo;{activePage.name}&rdquo; yet. Select an element and configure an action in the Inspector.
+            No prototype interactions yet. Switch to Prototype mode or select an element to add an interaction.
           </div>
         );
       }
       return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {interactiveElements.map((el) => {
+          {graphConnections.map((conn) => {
+            const srcPage = project.pages.find((p) => p.id === conn.sourcePageId);
+            const srcEl =
+              conn.sourceElementId === conn.sourcePageId
+                ? null
+                : srcPage?.elements.find((e) => e.id === conn.sourceElementId) || null;
+            const sourceLabel = srcEl ? srcEl.name : srcPage ? `${srcPage.name} (Screen)` : 'Unknown';
+            const firstAction = conn.actions[0];
+            const summary = firstAction ? summarizePrototypeAction(firstAction, project) : 'No action';
+            const extraCount = conn.actions.length > 1 ? ` +${conn.actions.length - 1}` : '';
+            return (
+              <div
+                key={conn.id}
+                className="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-blue-400 flex items-start justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSelectConnection) {
+                      onSelectConnection(conn.sourcePageId, conn.sourceElementId, conn.id);
+                    } else if (srcEl) {
+                      onSelectElement(conn.sourcePageId, srcEl.id);
+                    } else if (srcPage) {
+                      onSelectPage(srcPage.id);
+                    }
+                  }}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                    <span className="truncate">{sourceLabel}</span>
+                    {srcPage && srcPage.id !== activePage.id && (
+                      <span className="text-[10px] font-normal text-slate-400 shrink-0">{srcPage.name}</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                    {TRIGGER_LABELS[conn.trigger]} →{' '}
+                    <span className="font-mono text-blue-700">{summary}</span>
+                    {extraCount && <span className="text-[10px] text-slate-400 font-mono">{extraCount}</span>}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                    {conn.transition.type.replace(/_/g, ' ')}
+                    {conn.transition.type !== 'instant' ? ` · ${conn.transition.durationMs}ms` : ''}
+                    {conn.enabled === false ? ' · disabled' : ''}
+                  </div>
+                </button>
+                {onDeleteConnection && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteConnection(conn.id)}
+                    aria-label={`Delete interaction from ${sourceLabel}`}
+                    className="h-7 w-7 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {unmigratedLegacyElements.map((el) => {
             const targetPage = el.advanced.targetPageId
               ? project.pages.find((p) => p.id === el.advanced.targetPageId)
               : undefined;
             return (
               <button
-                key={el.id}
+                key={`legacy-${el.id}`}
                 type="button"
                 onClick={() => onSelectElement(activePage.id, el.id)}
                 className="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-blue-400 text-left cursor-pointer"

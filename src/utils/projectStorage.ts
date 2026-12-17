@@ -808,13 +808,66 @@ export async function importCrossPlatformProjectFile(file: File): Promise<Projec
   throw new Error('Select a .forma.json or .zip Forma project bundle.');
 }
 
-export function triggerFileDownload(blob: Blob, filename: string, _base64?: string): void {
+function sanitizeExportFilename(raw: string): string {
+  const leaf = String(raw || 'export')
+    .replace(/[\\/]+/g, '_')
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, '_')
+    .replace(/^\.+/, '')
+    .trim();
+  return leaf || 'forma-export.bin';
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export async function saveExportedFile(
+  blob: Blob,
+  filename: string,
+  base64?: string
+): Promise<{ savedPath: string; native: boolean }> {
+  const safeName = sanitizeExportFilename(filename);
+
+  if (Capacitor.isNativePlatform()) {
+    const data = base64 || (await blobToBase64(blob));
+    const relPath = `FormaStudio/exports/${safeName}`;
+    try {
+      await Filesystem.writeFile({
+        path: relPath,
+        data,
+        directory: Directory.Documents,
+        recursive: true,
+      });
+      return { savedPath: `Documents/${relPath}`, native: true };
+    } catch {
+      await Filesystem.writeFile({
+        path: relPath,
+        data,
+        directory: Directory.Data,
+        recursive: true,
+      });
+      return { savedPath: `AppData/${relPath}`, native: true };
+    }
+  }
+
+  // Trigger synchronously before any await so browser user-gesture download rules remain satisfied.
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = safeName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { savedPath: safeName, native: false };
+}
+
+export function triggerFileDownload(blob: Blob, filename: string, base64?: string): void {
+  void saveExportedFile(blob, filename, base64).catch(() => {});
 }

@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { RELEASE_CONFIG } from './config/releaseConfig';
 import { AiDesignAssistantDrawer } from './components/AiDesignAssistantDrawer';
 import { ApprovalHandoffView } from './components/ApprovalHandoffView';
+import { ExportDialogModal } from './components/ExportDialogModal';
 import { NewProjectHubView } from './components/NewProjectHubView';
 import { SettingsModal, SettingsModalTab } from './components/SettingsModal';
 import { VisualCanvasEditor } from './components/VisualCanvasEditor';
@@ -39,6 +40,12 @@ import {
   createInitialUpdateState,
   detectRuntimePlatform,
 } from './utils/updateManager';
+import {
+  clearRecoveryCheckpoint,
+  getPendingRecoveryCheckpoint,
+  PendingRecovery,
+  saveRecoveryCheckpoint,
+} from './utils/recoveryStore';
 import { getDefaultWorkspaceState, loadWorkspaceState, normalizeSelectionTarget, saveWorkspaceState } from './utils/workspaceState';
 import { resolveAndroidBackAction } from './utils/androidBackAction';
 
@@ -54,12 +61,13 @@ export default function App() {
     };
   });
 
-  // Core flow: New Project -> Canvas -> Design Workflow (no intermediate dashboards/step pages)
-  const [screen, setScreen] = useState<'new_project' | 'canvas'>('new_project');
+  // Canvas-First boot: open directly into the active workspace; Projects Hub stays one tap away.
+  const [screen, setScreen] = useState<'new_project' | 'canvas'>('canvas');
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspaceState());
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>(() => listSavedProjects());
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('application');
   const [appSettings, setAppSettings] = useState<AppSettingsConfig>(() => getDefaultAppSettings());
@@ -67,10 +75,22 @@ export default function App() {
     createInitialUpdateState(RELEASE_CONFIG.version)
   );
   const [saveFlash, setSaveFlash] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [saveError, setSaveError] = useState(false);
+  const [pendingRecovery, setPendingRecovery] = useState<PendingRecovery | null>(null);
   const [migrationPendingCount, setMigrationPendingCount] = useState(0);
   const hydratedRef = useRef(false);
+  const skipNextAutosaveRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const pendingRecoveryRef = useRef<PendingRecovery | null>(null);
+  pendingRecoveryRef.current = pendingRecovery;
+  const exportOpenRef = useRef(exportOpen);
+  exportOpenRef.current = exportOpen;
+  const projectRef = useRef(history.present);
+  projectRef.current = history.present;
   const saveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkpointTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backContextRef = useRef({
     handoffOpen,
     settingsOpen,
@@ -86,6 +106,8 @@ export default function App() {
   useEffect(
     () => () => {
       if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      if (checkpointTimerRef.current) clearTimeout(checkpointTimerRef.current);
     },
     []
   );
@@ -157,6 +179,10 @@ export default function App() {
     let removeListener: (() => void) | undefined;
 
     void CapacitorApp.addListener('backButton', () => {
+      if (exportOpenRef.current) {
+        setExportOpen(false);
+        return;
+      }
       const action = resolveAndroidBackAction(backContextRef.current);
 
       switch (action) {
@@ -235,22 +261,31 @@ export default function App() {
       ]);
       if (cancelled) return;
       setAppSettings(loadedSettings);
+      let resolvedProject = projectRef.current;
       if (persistentList.length > 0) {
         setSavedProjects(persistentList);
         const latestFull = await loadProjectPersistent(persistentList[0].id);
         if (!cancelled && latestFull) {
+          resolvedProject = latestFull;
+          skipNextAutosaveRef.current = true;
           dispatch({ type: 'LOAD_PROJECT', project: latestFull });
         }
       } else {
         try {
-          await saveProjectPersistent(project);
+          await saveProjectPersistent(resolvedProject);
         } catch {
           // Keep the editor usable; the manual save action can report/retry later.
         }
         if (!cancelled) await refreshSavedProjects();
       }
-      hydratedRef.current = true;
       if (!cancelled) {
+        const recovery = getPendingRecoveryCheckpoint(resolvedProject);
+        if (recovery) {
+          pendingRecoveryRef.current = recovery;
+          setPendingRecovery(recovery);
+        }
+        setAutosaveStatus('saved');
+        hydratedRef.current = true;
         void refreshMigrationCount();
       }
 
@@ -273,13 +308,79 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-persist active project across local cache, IndexedDB, and Android App Data dir
+  // Debounced autosave + crash-recovery checkpointing (avoids hammering storage during live drag/resize)
+  const flushPendingSave = useCallback(() => {
+    if (!hydratedRef.current || !dirtyRef.current) return;
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    if (checkpointTimerRef.current) {
+      clearTimeout(checkpointTimerRef.current);
+      checkpointTimerRef.current = null;
+    }
+    const snapshot = projectRef.current;
+    saveRecoveryCheckpoint(snapshot);
+    void saveProjectPersistent(snapshot)
+      .then(() => {
+        if (projectRef.current === snapshot) {
+          dirtyRef.current = false;
+          clearRecoveryCheckpoint();
+          setAutosaveStatus('saved');
+        }
+        return refreshSavedProjects();
+      })
+      .catch(() => setSaveFlash(false));
+  }, [refreshSavedProjects]);
+
   useEffect(() => {
     if (!hydratedRef.current) return;
-    void saveProjectPersistent(project)
-      .then(() => refreshSavedProjects())
-      .catch(() => setSaveFlash(false));
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
+    }
+    dirtyRef.current = true;
+    setAutosaveStatus((prev) => (prev === 'saving' ? prev : 'saving'));
+
+    if (checkpointTimerRef.current) clearTimeout(checkpointTimerRef.current);
+    checkpointTimerRef.current = setTimeout(() => {
+      if (!pendingRecoveryRef.current) {
+        saveRecoveryCheckpoint(project);
+      }
+      checkpointTimerRef.current = null;
+    }, 250);
+
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = setTimeout(() => {
+      autosaveTimerRef.current = null;
+      void saveProjectPersistent(project)
+        .then(() => {
+          if (projectRef.current === project) {
+            dirtyRef.current = false;
+            clearRecoveryCheckpoint();
+            setAutosaveStatus('saved');
+            setSaveError(false);
+          }
+          return refreshSavedProjects();
+        })
+        .catch(() => {
+          setSaveFlash(false);
+        });
+    }, 450);
   }, [project, refreshSavedProjects]);
+
+  useEffect(() => {
+    const onHide = () => flushPendingSave();
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave();
+    };
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [flushPendingSave]);
 
   // Persist workspace panel state independently of project
   useEffect(() => {
@@ -313,8 +414,11 @@ export default function App() {
     setSaveFlash(false);
     try {
       await saveProjectPersistent(project);
+      dirtyRef.current = false;
+      clearRecoveryCheckpoint();
       await refreshSavedProjects();
       setSaveError(false);
+      setAutosaveStatus('saved');
       setSaveFlash(true);
       saveFlashTimerRef.current = setTimeout(() => {
         setSaveFlash(false);
@@ -412,6 +516,39 @@ export default function App() {
             </button>
           </div>
         )}
+        {pendingRecovery && !saveError && (
+          <div
+            role="status"
+            className="absolute top-12 left-3 right-3 z-[65] mx-auto max-w-xl rounded-lg border border-blue-200 bg-white px-3 py-2 shadow-lg flex items-center justify-between gap-2"
+          >
+            <span className="text-xs font-medium text-slate-800 truncate">
+              Recovered unsaved changes for <strong>{pendingRecovery.projectName}</strong>.
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch({ type: 'LOAD_PROJECT', project: pendingRecovery.project });
+                  clearRecoveryCheckpoint();
+                  setPendingRecovery(null);
+                }}
+                className="min-h-[34px] px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+              >
+                Restore
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearRecoveryCheckpoint();
+                  setPendingRecovery(null);
+                }}
+                className="min-h-[34px] px-2 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {screen === 'new_project' ? (
           <NewProjectHubView
             activeProjectId={project.metadata.id}
@@ -436,11 +573,13 @@ export default function App() {
             canUndo={history.past.length > 0}
             canRedo={history.future.length > 0}
             saveFlash={saveFlash}
+            autosaveStatus={autosaveStatus}
             aiDrawerOpen={aiDrawerOpen}
             dispatch={dispatch}
             onUpdateWorkspace={handleUpdateWorkspace}
             onRestoreDefaultWorkspace={handleRestoreDefaultWorkspace}
             onSaveProject={handleManualSave}
+            onOpenExport={() => setExportOpen(true)}
             onOpenNewProjectHub={() => setScreen('new_project')}
             onLoadProject={handleOpenExistingProject}
             onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
@@ -489,6 +628,7 @@ export default function App() {
                   }
                   setHandoffOpen(false);
                 }}
+                onOpenExportModal={() => setExportOpen(true)}
               />
             </div>
           </div>
@@ -519,6 +659,19 @@ export default function App() {
           onImportProjectState={handleImportCrossPlatformBundle}
           onRefreshProjects={refreshProjectsAndAudit}
           onClose={() => setSettingsOpen(false)}
+        />
+
+        <ExportDialogModal
+          open={exportOpen}
+          project={project}
+          activePage={activePage}
+          selectedElements={activePage.elements.filter((el) => history.selectedIds.includes(el.id))}
+          artboardWidth={(project.metadata.orientation || 'landscape') === 'portrait' ? 480 : 1120}
+          artboardHeight={Math.max(
+            (project.metadata.orientation || 'landscape') === 'portrait' ? 860 : 920,
+            activePage.elements.reduce((max, el) => Math.max(max, el.frame.y + el.frame.height + 120), 820)
+          )}
+          onClose={() => setExportOpen(false)}
         />
       </main>
     </div>

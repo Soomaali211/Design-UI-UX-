@@ -143,6 +143,17 @@ h1, h2, h3, h4, .font-display {
   animation: protoSlideUpIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes protoWireDash {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+.proto-wire-active {
+  stroke-dasharray: 6 4;
+  animation: protoWireDash 0.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

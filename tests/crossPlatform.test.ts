@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -343,4 +344,12 @@ test('Regression: studioReducer allows x/y=0 in AI updates and detaches instance
   const detachedEl = detached.present.pages[0].elements.find((item) => item.id === el.id)!;
   assert.equal(detachedEl.sourceComponentId, undefined);
   assert.equal(detachedEl.overriddenProps, undefined);
+});
+
+test('Regression: package-lock.json stays synchronized with package.json with full metadata and optional platform dependencies', () => {
+  const output = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'check-lockfile.mjs')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  assert.match(output, /Lockfile check passed/);
 });

@@ -35,6 +35,7 @@ interface ApprovalHandoffViewProps {
   onUpdateApproval: (patch: Partial<ProjectState['approval']>) => void;
   onImportProjectJson: (proj: ProjectState) => void;
   onInspectOnCanvas?: (pageId: string, elementId?: string) => void;
+  onOpenExportModal?: () => void;
 }
 
 type HandoffTab =
@@ -67,6 +68,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
   onUpdateApproval,
   onImportProjectJson,
   onInspectOnCanvas,
+  onOpenExportModal,
 }) => {
   const [activeTab, setActiveTab] = useState<HandoffTab>('preview');
   const [reviewerName, setReviewerName] = useState(project.approval.approvedBy || 'Design Lead');
@@ -251,15 +253,27 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
                 Checks route slugs, contrast, labels, navigation targets, and layout overflow.
               </p>
             </div>
-            <span
-              className={`px-3 py-1 rounded-md border text-xs font-semibold ${
-                validation.scoreReady
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}
-            >
-              {validation.scoreReady ? 'Ready for Handoff' : 'Needs Review'}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {onOpenExportModal && (
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  className="min-h-[34px] px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Assets (PNG / SVG / PDF / XML)</span>
+                </button>
+              )}
+              <span
+                className={`px-3 py-1 rounded-md border text-xs font-semibold ${
+                  validation.scoreReady
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                {validation.scoreReady ? 'Ready for Handoff' : 'Needs Review'}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">

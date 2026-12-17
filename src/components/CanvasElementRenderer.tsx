@@ -1,17 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
+  Bell,
+  Bookmark,
+  Calendar,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
+  Compass,
+  Download,
+  Folder,
+  Globe,
+  Heart,
+  Home,
   Info,
   Layers,
+  Lock,
+  Mail,
+  Map as MapIcon,
   MapPin,
+  Menu,
+  Play,
+  Plus,
   Search,
+  Settings,
+  Share2,
+  Shield,
   Sparkles,
   Star,
+  TrendingUp,
   User,
+  Zap,
 } from 'lucide-react';
 import {
   BreakpointMode,
@@ -21,6 +44,7 @@ import {
   ShadowLevel,
   SitemapPage,
 } from '../types/studio';
+import { pointsToSvgPath } from '../utils/canvasTransforms';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 
 interface RendererProps {
@@ -31,13 +55,110 @@ interface RendererProps {
   breakpoint: BreakpointMode;
   hasChildren?: boolean;
   children?: React.ReactNode;
+  isEditingText?: boolean;
+  onCommitText?: (text: string) => void;
+  onCancelTextEdit?: () => void;
   onNavigatePage?: (pageId: string, transition?: ScreenTransitionType) => void;
   onOpenModal?: (el: CanvasElement) => void;
   onToggleVisibility?: (targetElementId: string) => void;
   onToast?: (msg: string) => void;
   onSearchChange?: (query: string) => void;
   searchQuery?: string;
+  suppressLegacyInteractions?: boolean;
 }
+
+const InlineTextEditor: React.FC<{
+  initialValue: string;
+  multiline?: boolean;
+  align?: 'left' | 'center' | 'right';
+  onCommit: (val: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, multiline = false, align = 'left', onCommit, onCancel }) => {
+  const [draft, setDraft] = useState(initialValue);
+  const committedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const node = multiline ? areaRef.current : inputRef.current;
+    if (node) {
+      node.focus();
+      node.select();
+    }
+  }, [multiline]);
+
+  const finish = (commit: boolean) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    if (commit) onCommit(draft);
+    else onCancel();
+  };
+
+  const sharedClass =
+    'w-full h-full bg-transparent text-inherit font-inherit outline-none ring-1 ring-blue-500/80 rounded-xs px-0.5 resize-none';
+  const sharedStyle: React.CSSProperties = {
+    textAlign: align,
+    font: 'inherit',
+    letterSpacing: 'inherit',
+    lineHeight: 'inherit',
+    color: 'inherit',
+  };
+
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+  if (multiline) {
+    return (
+      <textarea
+        ref={areaRef}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => finish(true)}
+        onPointerDown={stop}
+        onMouseDown={stop}
+        onClick={stop}
+        onDoubleClick={stop}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            finish(false);
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            finish(true);
+          }
+        }}
+        className={sharedClass}
+        style={sharedStyle}
+      />
+    );
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => finish(true)}
+      onPointerDown={stop}
+      onMouseDown={stop}
+      onClick={stop}
+      onDoubleClick={stop}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(false);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(true);
+        }
+      }}
+      className={sharedClass}
+      style={sharedStyle}
+    />
+  );
+};
 
 function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
@@ -72,21 +193,43 @@ function resolveShadow(level: ShadowLevel, isDark: boolean, visualStyles: Design
   return map[level] || 'none';
 }
 
-function renderGlyph(iconName?: string, color?: string) {
+export function renderGlyph(iconName?: string, color?: string, sizeClass = 'w-5 h-5 shrink-0') {
   const name = (iconName || '').toLowerCase();
-  const cls = 'w-5 h-5 shrink-0';
   const style = color ? { color } : undefined;
-  if (name.includes('map') || name.includes('pin') || name.includes('loc')) return <MapPin className={cls} style={style} />;
-  if (name.includes('layer')) return <Layers className={cls} style={style} />;
-  if (name.includes('user') || name.includes('profile')) return <User className={cls} style={style} />;
-  if (name.includes('search')) return <Search className={cls} style={style} />;
-  if (name.includes('info') || name.includes('help')) return <Info className={cls} style={style} />;
-  if (name.includes('star')) return <Star className={cls} style={style} />;
-  if (name.includes('check')) return <Check className={cls} style={style} />;
-  return <Sparkles className={cls} style={style} />;
+  if (name === 'home') return <Home className={sizeClass} style={style} />;
+  if (name.includes('setting') || name.includes('gear')) return <Settings className={sizeClass} style={style} />;
+  if (name.includes('bell') || name.includes('notif')) return <Bell className={sizeClass} style={style} />;
+  if (name.includes('mail') || name.includes('inbox')) return <Mail className={sizeClass} style={style} />;
+  if (name.includes('heart') || name.includes('like')) return <Heart className={sizeClass} style={style} />;
+  if (name.includes('bookmark')) return <Bookmark className={sizeClass} style={style} />;
+  if (name.includes('calendar') || name.includes('date')) return <Calendar className={sizeClass} style={style} />;
+  if (name.includes('clock') || name.includes('time')) return <Clock className={sizeClass} style={style} />;
+  if (name.includes('camera') || name.includes('photo')) return <Camera className={sizeClass} style={style} />;
+  if (name.includes('folder')) return <Folder className={sizeClass} style={style} />;
+  if (name.includes('globe') || name.includes('web')) return <Globe className={sizeClass} style={style} />;
+  if (name.includes('lock')) return <Lock className={sizeClass} style={style} />;
+  if (name.includes('shield') || name.includes('sec')) return <Shield className={sizeClass} style={style} />;
+  if (name.includes('zap') || name.includes('bolt')) return <Zap className={sizeClass} style={style} />;
+  if (name.includes('trend')) return <TrendingUp className={sizeClass} style={style} />;
+  if (name.includes('chart') || name.includes('bar')) return <BarChart3 className={sizeClass} style={style} />;
+  if (name.includes('plus') || name.includes('add')) return <Plus className={sizeClass} style={style} />;
+  if (name.includes('play')) return <Play className={sizeClass} style={style} />;
+  if (name.includes('download')) return <Download className={sizeClass} style={style} />;
+  if (name.includes('share')) return <Share2 className={sizeClass} style={style} />;
+  if (name.includes('menu')) return <Menu className={sizeClass} style={style} />;
+  if (name.includes('compass')) return <Compass className={sizeClass} style={style} />;
+  if (name === 'map') return <MapIcon className={sizeClass} style={style} />;
+  if (name.includes('map') || name.includes('pin') || name.includes('loc')) return <MapPin className={sizeClass} style={style} />;
+  if (name.includes('layer')) return <Layers className={sizeClass} style={style} />;
+  if (name.includes('user') || name.includes('profile')) return <User className={sizeClass} style={style} />;
+  if (name.includes('search')) return <Search className={sizeClass} style={style} />;
+  if (name.includes('info') || name.includes('help')) return <Info className={sizeClass} style={style} />;
+  if (name.includes('star')) return <Star className={sizeClass} style={style} />;
+  if (name.includes('check')) return <Check className={sizeClass} style={style} />;
+  return <Sparkles className={sizeClass} style={style} />;
 }
 
-export const CanvasElementRenderer: React.FC<RendererProps> = ({
+const CanvasElementRendererInner: React.FC<RendererProps> = ({
   element,
   designSystem,
   pages,
@@ -94,12 +237,16 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   breakpoint,
   hasChildren = false,
   children,
+  isEditingText = false,
+  onCommitText,
+  onCancelTextEdit,
   onNavigatePage,
   onOpenModal,
   onToggleVisibility,
   onToast,
   onSearchChange,
   searchQuery = '',
+  suppressLegacyInteractions = false,
 }) => {
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -162,12 +309,39 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
       );
     }
 
-    if (element.type === 'divider') {
+    if (element.type === 'divider' || element.type === 'line' || element.type === 'arrow') {
       return (
         <div className="w-full h-full flex items-center select-none">
-          <div className="w-full border-t-2 border-dashed border-slate-400" />
+          <div className="w-full border-t-2 border-dashed border-slate-500" />
+          {element.type === 'arrow' && (
+            <div className="w-0 h-0 border-y-[5px] border-y-transparent border-l-[8px] border-l-slate-500 shrink-0" />
+          )}
         </div>
       );
+    }
+
+    if (element.type === 'ellipse') {
+      return (
+        <div className="w-full h-full rounded-full border-2 border-dashed border-slate-400 bg-white/80 select-none" />
+      );
+    }
+
+    if (element.type === 'vector') {
+      const vw = Math.max(1, element.frame.width);
+      const vh = Math.max(1, element.frame.height);
+      const d =
+        element.content.vectorPoints && element.content.vectorPoints.length >= 2
+          ? pointsToSvgPath(element.content.vectorPoints, vw, vh, Boolean(element.content.vectorClosed))
+          : element.content.vectorPath || `M 4 ${vh - 4} L ${vw / 2} 4 L ${vw - 4} ${vh - 4} Z`;
+      return (
+        <svg className="w-full h-full overflow-visible select-none" viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="none">
+          <path d={d} fill={element.content.vectorClosed ? 'rgba(255,255,255,0.7)' : 'none'} stroke="#64748B" strokeWidth="2" strokeDasharray="5 4" />
+        </svg>
+      );
+    }
+
+    if (element.type === 'group') {
+      return <div className="w-full h-full border border-dashed border-slate-400/70 select-none relative">{children}</div>;
     }
 
     if (element.type === 'spacer') {
@@ -237,15 +411,34 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
       : baseShadow;
 
   const resolvedFontFamily = element.appearance.fontFamilyOverride || designSystem.fontFamily;
+  const strokeStyle = element.appearance.strokeStyle || 'solid';
+  const resolvedRadius = element.appearance.cornerRadii
+    ? `${element.appearance.cornerRadii.tl}px ${element.appearance.cornerRadii.tr}px ${element.appearance.cornerRadii.br}px ${element.appearance.cornerRadii.bl}px`
+    : element.appearance.borderRadius;
+  const resolvedOverflow: React.CSSProperties['overflow'] =
+    element.type === 'frame'
+      ? element.layout.clipContent !== false
+        ? 'hidden'
+        : 'visible'
+      : element.layout.clipContent === false
+      ? 'visible'
+      : 'hidden';
+
+  const protoScroll = mode === 'prototype' ? element.overflowScrolling : undefined;
+  const protoOverflowX: React.CSSProperties['overflowX'] =
+    protoScroll === 'horizontal' || protoScroll === 'both' ? 'auto' : protoScroll === 'vertical' ? 'hidden' : undefined;
+  const protoOverflowY: React.CSSProperties['overflowY'] =
+    protoScroll === 'vertical' || protoScroll === 'both' ? 'auto' : protoScroll === 'horizontal' ? 'hidden' : undefined;
+
   const containerStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
     background: bgValue,
     color: element.appearance.textColor,
-    border: `${element.appearance.borderWidth}px solid ${
+    border: `${element.appearance.borderWidth}px ${strokeStyle} ${
       hovered && element.advanced.hoverEffect === 'tint' ? designSystem.primaryColor : element.appearance.borderColor
     }`,
-    borderRadius: element.appearance.borderRadius,
+    borderRadius: resolvedRadius,
     boxShadow,
     opacity: element.appearance.opacity,
     padding,
@@ -258,14 +451,17 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
     textAlign: element.appearance.textAlign,
     textTransform: element.appearance.textTransform || 'none',
     textDecoration: element.appearance.textDecoration || 'none',
+    filter: element.appearance.blur && element.appearance.blur > 0 ? `blur(${element.appearance.blur}px)` : undefined,
     backdropFilter: isGlass && element.type !== 'divider' && element.type !== 'spacer' ? 'blur(14px)' : undefined,
     transform: hoverTransform,
     transition: 'transform 150ms cubic-bezier(0.16,1,0.3,1), box-shadow 180ms ease, border-color 180ms ease',
-    overflow: 'hidden',
+    ...(protoOverflowX || protoOverflowY
+      ? { overflowX: protoOverflowX, overflowY: protoOverflowY }
+      : { overflow: resolvedOverflow }),
   };
 
   const triggerInteractiveAction = () => {
-    if (mode !== 'prototype') return;
+    if (mode !== 'prototype' || suppressLegacyInteractions) return;
     const act = element.advanced.interactionAction;
     if (act === 'navigate' && element.advanced.targetPageId && onNavigatePage) {
       onNavigatePage(element.advanced.targetPageId, element.advanced.transition);
@@ -294,6 +490,168 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
 
   const navPages = pages.filter((p) => p.showInNav).sort((a, b) => a.order - b.order);
 
+  // CANVAS FRAMES, GROUPS & GEOMETRIC / VECTOR PRIMITIVES
+  if (element.type === 'frame') {
+    return (
+      <div
+        style={{
+          ...containerStyle,
+          padding: isFlowContainer ? padding : 0,
+          position: 'relative',
+          ...(protoOverflowX || protoOverflowY
+            ? { overflowX: protoOverflowX, overflowY: protoOverflowY }
+            : { overflow: element.layout.clipContent !== false ? 'hidden' : 'visible' }),
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+      >
+        {hasChildren ? (isFlowContainer ? <div style={flowChildrenStyle}>{children}</div> : children) : null}
+      </div>
+    );
+  }
+
+  if (element.type === 'group') {
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          position: 'relative',
+          opacity: element.appearance.opacity,
+          overflow: 'visible',
+          filter: containerStyle.filter,
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+
+  if (element.type === 'rectangle') {
+    return (
+      <div
+        style={{
+          ...containerStyle,
+          padding: element.content.body ? 8 : 0,
+          display: element.content.body ? 'flex' : 'block',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onClick={triggerInteractiveAction}
+      >
+        {element.content.body ? <span className="text-xs text-center">{element.content.body}</span> : null}
+      </div>
+    );
+  }
+
+  if (element.type === 'ellipse') {
+    return (
+      <div
+        style={{
+          ...containerStyle,
+          borderRadius: '9999px',
+          padding: 0,
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onClick={triggerInteractiveAction}
+      />
+    );
+  }
+
+  if (element.type === 'line' || element.type === 'arrow') {
+    const strokeCol =
+      element.appearance.borderColor && element.appearance.borderColor !== 'transparent'
+        ? element.appearance.borderColor
+        : designSystem.primaryColor;
+    const strokeW = Math.max(1.5, element.appearance.borderWidth || 2);
+    const dash =
+      strokeStyle === 'dashed' ? '8 5' : strokeStyle === 'dotted' ? '2 4' : undefined;
+    const vw = Math.max(8, element.frame.width);
+    const vh = Math.max(4, element.frame.height);
+    const midY = vh / 2;
+    const markerId = `arr_${element.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    return (
+      <svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${vw} ${vh}`}
+        preserveAspectRatio="none"
+        className="block overflow-visible"
+        style={{ opacity: element.appearance.opacity, filter: containerStyle.filter }}
+      >
+        {element.type === 'arrow' && (
+          <defs>
+            <marker
+              id={markerId}
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={strokeCol} />
+            </marker>
+          </defs>
+        )}
+        <line
+          x1={element.type === 'arrow' && element.content.arrowStart ? 6 : 0}
+          y1={midY}
+          x2={element.type === 'arrow' && element.content.arrowEnd !== false ? vw - 6 : vw}
+          y2={midY}
+          stroke={strokeCol}
+          strokeWidth={strokeW}
+          strokeDasharray={dash}
+          strokeLinecap={strokeStyle === 'dotted' ? 'round' : 'butt'}
+          markerStart={element.type === 'arrow' && element.content.arrowStart ? `url(#${markerId})` : undefined}
+          markerEnd={element.type === 'arrow' && element.content.arrowEnd !== false ? `url(#${markerId})` : undefined}
+        />
+      </svg>
+    );
+  }
+
+  if (element.type === 'vector') {
+    const vw = Math.max(4, element.frame.width);
+    const vh = Math.max(4, element.frame.height);
+    const closed = Boolean(element.content.vectorClosed);
+    const d =
+      element.content.vectorPoints && element.content.vectorPoints.length >= 2
+        ? pointsToSvgPath(element.content.vectorPoints, vw, vh, closed)
+        : element.content.vectorPath && /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]+$/.test(element.content.vectorPath)
+        ? element.content.vectorPath
+        : `M 4 ${vh - 4} L ${vw / 2} 4 L ${vw - 4} ${vh - 4} Z`;
+    const strokeCol =
+      element.appearance.borderColor && element.appearance.borderColor !== 'transparent'
+        ? element.appearance.borderColor
+        : designSystem.primaryColor;
+    const strokeW = Math.max(1, element.appearance.borderWidth || 2);
+    const dash = strokeStyle === 'dashed' ? '8 5' : strokeStyle === 'dotted' ? '2 4' : undefined;
+    return (
+      <svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${vw} ${vh}`}
+        preserveAspectRatio="none"
+        className="block overflow-visible"
+        style={{ opacity: element.appearance.opacity, filter: containerStyle.filter }}
+        onClick={triggerInteractiveAction}
+      >
+        <path
+          d={d}
+          fill={closed ? element.appearance.background || 'none' : 'none'}
+          stroke={strokeCol}
+          strokeWidth={strokeW}
+          strokeDasharray={dash}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
   // If a structural container has nested children, render the styled shell and host children cleanly without overlapping placeholder copy.
   const isWrapperContainer =
     hasChildren &&
@@ -315,7 +673,7 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
           ...containerStyle,
           padding: isFlowContainer ? padding : 0,
           position: 'relative',
-          overflow: mode === 'prototype' ? 'visible' : 'hidden',
+          overflow: mode === 'prototype' || element.layout.clipContent === false ? 'visible' : 'hidden',
         }}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -342,7 +700,16 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
         }}
         onClick={triggerInteractiveAction}
       >
-        <span className="tracking-tight leading-tight w-full">{element.content.title || 'Heading'}</span>
+        {isEditingText && onCommitText && onCancelTextEdit ? (
+          <InlineTextEditor
+            initialValue={element.content.title || ''}
+            align={element.appearance.textAlign}
+            onCommit={onCommitText}
+            onCancel={onCancelTextEdit}
+          />
+        ) : (
+          <span className="tracking-tight leading-tight w-full">{element.content.title || 'Heading'}</span>
+        )}
       </div>
     );
   }
@@ -350,9 +717,19 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
   if (element.type === 'text') {
     return (
       <div style={containerStyle} onClick={triggerInteractiveAction}>
-        <p className="m-0 leading-relaxed whitespace-pre-wrap">
-          {element.content.body || element.content.title || 'Text paragraph'}
-        </p>
+        {isEditingText && onCommitText && onCancelTextEdit ? (
+          <InlineTextEditor
+            initialValue={element.content.body || element.content.title || ''}
+            multiline
+            align={element.appearance.textAlign}
+            onCommit={onCommitText}
+            onCancel={onCancelTextEdit}
+          />
+        ) : (
+          <p className="m-0 leading-relaxed whitespace-pre-wrap">
+            {element.content.body || element.content.title || 'Text paragraph'}
+          </p>
+        )}
       </div>
     );
   }
@@ -408,7 +785,16 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
         }}
         onClick={triggerInteractiveAction}
       >
-        <span className="truncate">{element.content.title || 'Badge'}</span>
+        {isEditingText && onCommitText && onCancelTextEdit ? (
+          <InlineTextEditor
+            initialValue={element.content.title || ''}
+            align="center"
+            onCommit={onCommitText}
+            onCancel={onCancelTextEdit}
+          />
+        ) : (
+          <span className="truncate">{element.content.title || 'Badge'}</span>
+        )}
       </div>
     );
   }
@@ -1107,7 +1493,16 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
           cursor: mode === 'prototype' ? 'pointer' : 'inherit',
         }}
       >
-        <span className="font-semibold text-xs truncate">{element.content.buttonText || element.content.title}</span>
+        {isEditingText && onCommitText && onCancelTextEdit ? (
+          <InlineTextEditor
+            initialValue={element.content.buttonText || element.content.title || ''}
+            align="center"
+            onCommit={onCommitText}
+            onCancel={onCancelTextEdit}
+          />
+        ) : (
+          <span className="font-semibold text-xs truncate">{element.content.buttonText || element.content.title}</span>
+        )}
       </button>
     );
   }
@@ -1220,6 +1615,9 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
             style={{
               objectFit: element.appearance.objectFit,
               objectPosition: element.appearance.objectPosition || 'center',
+              transform: element.appearance.crop
+                ? `scale(${Math.max(1, element.appearance.crop.zoom)}) translate(${element.appearance.crop.x}%, ${element.appearance.crop.y}%)`
+                : undefined,
             }}
           />
         ) : (
@@ -1243,3 +1641,25 @@ export const CanvasElementRenderer: React.FC<RendererProps> = ({
     </div>
   );
 };
+
+const NAV_AWARE_TYPES = new Set(['header', 'navbar', 'sidebar', 'footer']);
+
+function areRendererPropsEqual(prev: RendererProps, next: RendererProps): boolean {
+  if (prev.hasChildren || next.hasChildren || prev.children !== next.children) return false;
+  if (prev.element !== next.element) return false;
+  if (prev.designSystem !== next.designSystem) return false;
+  if (prev.mode !== next.mode) return false;
+  if (prev.breakpoint !== next.breakpoint) return false;
+  if (prev.isEditingText !== next.isEditingText) return false;
+  if (prev.searchQuery !== next.searchQuery) return false;
+  if (prev.suppressLegacyInteractions !== next.suppressLegacyInteractions) return false;
+  if ((prev.mode === 'prototype' || NAV_AWARE_TYPES.has(next.element.type)) && prev.pages !== next.pages) {
+    return false;
+  }
+  if (next.isEditingText && (prev.onCommitText !== next.onCommitText || prev.onCancelTextEdit !== next.onCancelTextEdit)) {
+    return false;
+  }
+  return true;
+}
+
+export const CanvasElementRenderer = React.memo(CanvasElementRendererInner, areRendererPropsEqual);
