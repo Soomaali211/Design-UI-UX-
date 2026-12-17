@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { CanvasToolId, SavedProjectSummary, WorkspaceState } from '../types/studio';
 import { WorkspaceLayoutMode } from '../utils/workspaceLayout';
+import { SomaliHelpText } from './SomaliHelpText';
 
 export const CANVAS_BG_SWATCHES = ['#E5E7EB', '#F3F4F6', '#DCE3EC', '#1E2128', '#111318'];
 
@@ -484,6 +485,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <span className="flex items-center gap-2"><Ruler className="w-3.5 h-3.5 text-slate-400" /> Rulers</span>
                 <span className="text-[10px] font-mono text-slate-400">{workspace.showRulers ? 'ON' : 'OFF'}</span>
               </button>
+              <SomaliHelpText helpId="canvas_rulers" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
               <button
                 type="button"
                 onClick={() => onUpdateWorkspace({ showMinimap: !workspace.showMinimap })}
@@ -885,6 +887,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                   </span>
                   <span className="text-[10px] font-mono text-slate-400">{workspace.showRulers ? 'ON' : 'OFF'}</span>
                 </button>
+                <SomaliHelpText helpId="canvas_rulers" className="px-2.5 pb-1 text-[9px] leading-snug text-slate-400" />
                 <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400">Backdrop</span>
                   <div className="flex items-center gap-1">
