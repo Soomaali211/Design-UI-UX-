@@ -241,22 +241,7 @@ export async function importFileList(
   return buildCodeProjectConfig(files, sourceType, arr[0]?.name || 'Uploaded Project');
 }
 
-export async function importGitRepository(repoUrl: string): Promise<CodeProjectConfig> {
-  const res = await fetch('/api/code/import-git', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ repoUrl }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to clone Git repository.');
-  }
-  const rawFiles: Record<string, CodeFileEntry> = {};
-  for (const f of data.files as CodeFileEntry[]) {
-    rawFiles[f.path] = f;
-  }
-  return buildCodeProjectConfig(rawFiles, 'git', repoUrl);
-}
+
 
 function makeTextFile(path: string, content: string): CodeFileEntry {
   return {
