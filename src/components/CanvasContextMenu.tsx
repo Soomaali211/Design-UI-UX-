@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { CanvasElement, ResolvedComponentRole } from '../types/studio';
+import { SomaliHelpText } from './SomaliHelpText';
 
 export interface CanvasContextMenuProps {
   x: number;
@@ -110,6 +111,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
     >
       <div className="px-3 py-1.5 border-b border-slate-100 text-[10px] font-semibold text-slate-500 truncate">
         {selectedCount > 1 ? `${selectedCount} elements` : element.name}
+        <SomaliHelpText helpId="canvas_context_menu" className="mt-1 text-[9px] leading-snug text-slate-500 whitespace-normal font-normal" />
       </div>
 
       {selectedCount >= 2 ? (
