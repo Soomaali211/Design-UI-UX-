@@ -450,6 +450,14 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     relatedIds: ['constraints', 'canvas_workspace', 'alignment'],
   },
 
+  canvas_selection_bar: {
+    id: 'canvas_selection_bar', englishLabel: 'Selection Toolbar', level: 1, displayMode: 'popover',
+    whatItIs: 'Selection Toolbar waa bar-ka amarrada degdegga ah ee soo baxa marka aad doorato hal walax ama dhowr walxood oo Canvas-ka ku jira.',
+    whatItDoes: 'Waxaad ku waafajin kartaa walxaha, kala fogayn kartaa, kooxayn kartaa, nuqul ka samayn kartaa, wareejin kartaa, qufuli kartaa ama tirtiri kartaa xulashada.',
+    whyItMatters: 'Waxay dedejisaa habaynta walxaha adigoon mar kasta furin Properties Inspector.',
+    relatedIds: ['alignment', 'layers_panel', 'inspector_panel', 'canvas_workspace'],
+  },
+
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
