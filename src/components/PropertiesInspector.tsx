@@ -59,6 +59,7 @@ import { ComponentInspectorSection } from './ComponentInspectorSection';
 import { PrototypeInspectorSection } from './PrototypeInspectorSection';
 import { CANVAS_BG_SWATCHES } from './StudioTopToolbar';
 import { VariableBindButton } from './VariableBindButton';
+import { SomaliHelpText } from './SomaliHelpText';
 
 export interface PropertiesInspectorProps {
   project: ProjectState;
@@ -441,6 +442,9 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
       {/* Scrollable Inspector Body */}
       <div className="flex-1 min-h-0 overflow-y-auto studio-scroll text-xs">
+        <div className="px-3 pt-2">
+          <SomaliHelpText helpId={inspectorTab === 'prototype' ? 'prototype_interaction' : 'inspector_panel'} />
+        </div>
         {!showElementInspector ? (
           inspectorTab === 'prototype' && onDispatch ? (
             <PrototypeInspectorSection
