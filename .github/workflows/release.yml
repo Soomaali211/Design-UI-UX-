@@ -20,9 +20,9 @@ jobs:
     name: Validate Source & Run Tests
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
-      version_code: ${{ steps.meta.outputs.version_code }}
+      version: ${{ steps.sync.outputs.version }}
+      tag: ${{ steps.sync.outputs.tag }}
+      version_code: ${{ steps.sync.outputs.version_code }}
     steps:
       - uses: actions/checkout@v6
         with:
