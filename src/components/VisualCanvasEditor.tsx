@@ -52,6 +52,7 @@ import { ResponsiveEditorView } from './ResponsiveEditorView';
 import { SitemapBuilderView } from './SitemapBuilderView';
 import { StudioTopToolbar } from './StudioTopToolbar';
 import { WireframeDesignerView } from './WireframeDesignerView';
+import { SomaliHelpText } from './SomaliHelpText';
 
 export interface VisualCanvasEditorProps {
   project: ProjectState;
@@ -2263,6 +2264,12 @@ export const VisualCanvasEditor: React.FC<VisualCanvasEditorProps> = ({
         onOpenHandoff={onOpenHandoff}
         onOpenSettings={onOpenSettings}
       />
+
+      {workspace.previewMode === 'canvas' && (
+        <div className="px-3 py-1 bg-white/90 border-b border-slate-200 shrink-0">
+          <SomaliHelpText helpId="canvas_workspace" />
+        </div>
+      )}
 
       {/* Main Workspace Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
