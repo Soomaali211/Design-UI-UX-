@@ -70,6 +70,7 @@ import { renderGlyph } from './CanvasElementRenderer';
 import { ColorTokenField } from './ColorTokenField';
 import { ComponentsLibraryView } from './ComponentsLibraryView';
 import { VariablesPanelView } from './VariablesPanelView';
+import { SomaliHelpText } from './SomaliHelpText';
 
 export interface LeftNavigationPanelProps {
   project: ProjectState;
@@ -889,7 +890,10 @@ export const LeftNavigationPanel: React.FC<LeftNavigationPanelProps> = ({
         ) : (
           /* Desktop / Overlay Section Title Header */
           <div className="h-10 px-2.5 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0">
-            <span className="text-xs font-bold text-slate-900 truncate">{activeNavMeta.title}</span>
+            <div className="min-w-0 flex-1">
+              <span className="text-xs font-bold text-slate-900 truncate block">{activeNavMeta.title}</span>
+              <SomaliHelpText helpId={primaryTab === 'layers' ? 'layers_panel' : primaryTab === 'components_library' ? 'components_panel' : primaryTab === 'variables' ? 'variables_panel' : primaryTab === 'design' ? 'design_system' : 'canvas_workspace'} className="mt-0.5 line-clamp-2" />
+            </div>
             <button
               data-touch-target
               type="button"
