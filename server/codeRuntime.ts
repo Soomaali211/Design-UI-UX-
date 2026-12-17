@@ -97,6 +97,366 @@ function detectLang(filePath: string, isBinary: boolean): string {
 }
 
 
+function normPath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/^\/+/, '');
+}
+
+function resolveFilePath(
+  files: Record<string, VirtualCodeFile>,
+  fromFile: string,
+  spec: string
+): string | null {
+  const clean = spec.split('?')[0].split('#')[0].trim();
+  let joined: string;
+  if (clean.startsWith('/')) {
+    joined = normPath(clean);
+  } else if (clean.startsWith('@/')) {
+    joined = normPath(clean.slice(2));
+  } else {
+    const baseParts = normPath(fromFile).split('/').slice(0, -1);
+    for (const part of clean.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') baseParts.pop();
+      else baseParts.push(part);
+    }
+    joined = baseParts.join('/');
+  }
+
+  const candidates = [
+    joined,
+    `${joined}.tsx`,
+    `${joined}.ts`,
+    `${joined}.jsx`,
+    `${joined}.js`,
+    `${joined}.mjs`,
+    `${joined}.vue`,
+    `${joined}.css`,
+    `${joined}.json`,
+    `${joined}/index.tsx`,
+    `${joined}/index.ts`,
+    `${joined}/index.jsx`,
+    `${joined}/index.js`,
+    `src/${joined}`,
+    `src/${joined}.tsx`,
+    `src/${joined}.ts`,
+    `public/${joined}`,
+  ];
+  for (const c of candidates) {
+    if (hasOwn(files, c) && files[c]) return c;
+  }
+  return null;
+}
+
+/**
+ * Line-preserving opening tag annotator for JSX/TSX and HTML/Vue templates.
+ * Adds data-studio-loc="file:line:col" ONLY for preview bundling (never modifies stored files).
+ */
+function annotateOpeningTags(code: string, filePath: string, mode: 'jsx' | 'html'): string {
+  const lines = code.split('\n');
+  const skipTags = new Set([
+    'html',
+    'head',
+    'meta',
+    'title',
+    'link',
+    'script',
+    'style',
+    'base',
+    'br',
+    'hr',
+    'template',
+    'Fragment',
+    'React.Fragment',
+  ]);
+
+  return lines
+    .map((line, idx) => {
+      const lineNum = idx + 1;
+      if (mode === 'jsx') {
+        // Annotate native HTML/JSX tags starting on this line (<div ..., <button>, etc.) that aren't closing or fragment
+        return line.replace(/<([a-z][a-zA-Z0-9-]*)(?=[\s>/])/g, (match, tag, offset) => {
+          if (skipTags.has(tag)) return match;
+          // Avoid matching inside strings or TypeScript generics like Promise<string>
+          const before = line.slice(0, offset);
+          if (/[A-Za-z0-9_$\])]$/.test(before)) return match;
+          return `<${tag} data-studio-loc="${filePath}:${lineNum}:${offset + 1}"`;
+        });
+      }
+      return line.replace(/<([a-z][a-zA-Z0-9-]*)(?=[\s>/])/gi, (match, tag, offset) => {
+        if (skipTags.has(tag.toLowerCase())) return match;
+        const before = line.slice(0, offset);
+        if (before.includes('<!')) return match;
+        return `<${tag} data-studio-loc="${filePath}:${lineNum}:${offset + 1}"`;
+      });
+    })
+    .join('\n');
+}
+
+function buildRuntimeBridgeScript(initialRoute: string): string {
+  return `
+<script>
+(function() {
+  var inspectActive = false;
+  var hoverOverlay = null;
+  var selectOverlay = null;
+  var currentRoute = ${JSON.stringify(initialRoute || '/').replace(/</g, '\\u003c')};
+
+  function post(type, payload) {
+    try {
+      window.parent.postMessage({ source: 'forma-code-runtime', type: type, payload: payload }, '*');
+    } catch (e) {}
+  }
+
+  // Console forwarding
+  ['log', 'info', 'warn', 'error'].forEach(function(level) {
+    var orig = console[level];
+    console[level] = function() {
+      var args = Array.prototype.slice.call(arguments).map(function(a) {
+        if (typeof a === 'string') return a;
+        try { return JSON.stringify(a); } catch(e) { return String(a); }
+      });
+      post('STUDIO_CONSOLE', { level: level, text: args.join(' '), ts: new Date().toLocaleTimeString() });
+      if (orig) orig.apply(console, arguments);
+    };
+  });
+
+  window.addEventListener('error', function(ev) {
+    post('STUDIO_RUNTIME_ERROR', {
+      message: ev.message || 'Uncaught Runtime Error',
+      file: ev.filename || '',
+      line: ev.lineno || 0,
+      column: ev.colno || 0
+    });
+  });
+
+  window.addEventListener('unhandledrejection', function(ev) {
+    var reason = ev.reason;
+    post('STUDIO_RUNTIME_ERROR', {
+      message: (reason && reason.message) ? reason.message : String(reason || 'Unhandled Promise Rejection'),
+      file: '',
+      line: 0,
+      column: 0
+    });
+  });
+
+  function ensureOverlays() {
+    if (!hoverOverlay) {
+      hoverOverlay = document.createElement('div');
+      hoverOverlay.setAttribute('data-studio-internal', '1');
+      hoverOverlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:1.5px dashed #2563eb;background:rgba(37,99,235,0.08);display:none;transition:all 60ms ease;';
+      document.documentElement.appendChild(hoverOverlay);
+    }
+    if (!selectOverlay) {
+      selectOverlay = document.createElement('div');
+      selectOverlay.setAttribute('data-studio-internal', '1');
+      selectOverlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #2563eb;background:rgba(37,99,235,0.05);display:none;';
+      document.documentElement.appendChild(selectOverlay);
+    }
+  }
+
+  function locateWithSource(el) {
+    var cur = el;
+    while (cur && cur !== document.documentElement) {
+      if (cur.getAttribute && cur.getAttribute('data-studio-loc')) return cur;
+      cur = cur.parentElement;
+    }
+    return el;
+  }
+
+  function extractElementInfo(el) {
+    var rect = el.getBoundingClientRect();
+    var cs = window.getComputedStyle(el);
+    var loc = el.getAttribute('data-studio-loc') || '';
+    var parts = loc.split(':');
+    var sourceFile = parts.length >= 2 ? parts[0] : null;
+    var sourceLine = parts.length >= 2 ? parseInt(parts[1], 10) || null : null;
+    var sourceColumn = parts.length >= 3 ? parseInt(parts[2], 10) || null : null;
+
+    var inlineStyle = {};
+    for (var i = 0; i < el.style.length; i++) {
+      var prop = el.style[i];
+      inlineStyle[prop] = el.style.getPropertyValue(prop);
+    }
+
+    var directText = '';
+    for (var c = 0; c < el.childNodes.length; c++) {
+      if (el.childNodes[c].nodeType === 3) {
+        directText += el.childNodes[c].textContent;
+      }
+    }
+
+    var children = [];
+    for (var k = 0; k < Math.min(el.children.length, 8); k++) {
+      var ch = el.children[k];
+      children.push(ch.tagName.toLowerCase() + (ch.className && typeof ch.className === 'string' && ch.className.trim() ? '.' + ch.className.trim().split(/\\s+/)[0] : ''));
+    }
+
+    var parent = el.parentElement;
+    var parentSummary = parent && parent !== document.documentElement
+      ? parent.tagName.toLowerCase() + (parent.className && typeof parent.className === 'string' && parent.className.trim() ? '.' + parent.className.trim().split(/\\s+/)[0] : '')
+      : null;
+
+    return {
+      inspectId: loc || (el.tagName + '_' + Math.round(rect.left) + '_' + Math.round(rect.top)),
+      tagName: el.tagName.toLowerCase(),
+      componentName: sourceFile ? sourceFile.split('/').pop().replace(/\\.(tsx|jsx|vue|html)$/, '') : el.tagName.toLowerCase(),
+      idAttr: el.id || undefined,
+      className: typeof el.className === 'string' ? el.className : '',
+      textContent: directText.trim(),
+      sourceFile: sourceFile,
+      sourceLine: sourceLine,
+      sourceColumn: sourceColumn,
+      rect: { width: Math.round(rect.width), height: Math.round(rect.height), x: Math.round(rect.left), y: Math.round(rect.top) },
+      computedStyles: {
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        fontFamily: cs.fontFamily,
+        padding: cs.padding,
+        margin: cs.margin,
+        borderRadius: cs.borderRadius,
+        borderWidth: cs.borderWidth,
+        borderColor: cs.borderColor,
+        display: cs.display,
+        gap: cs.gap
+      },
+      inlineStyle: inlineStyle,
+      parentSummary: parentSummary,
+      childrenSummary: children,
+      matchedCssRules: []
+    };
+  }
+
+  document.addEventListener('mousemove', function(ev) {
+    if (!inspectActive) return;
+    var target = ev.target;
+    if (!target || target === document.documentElement || target === document.body || (target.getAttribute && target.getAttribute('data-studio-internal'))) return;
+    ensureOverlays();
+    var r = target.getBoundingClientRect();
+    hoverOverlay.style.display = 'block';
+    hoverOverlay.style.top = r.top + 'px';
+    hoverOverlay.style.left = r.left + 'px';
+    hoverOverlay.style.width = r.width + 'px';
+    hoverOverlay.style.height = r.height + 'px';
+  }, true);
+
+  document.addEventListener('click', function(ev) {
+    var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!inspectActive && link) {
+      var href = link.getAttribute('href') || '';
+      if (href && !href.startsWith('http') && !href.startsWith('#') && !href.startsWith('mailto:')) {
+        ev.preventDefault();
+        currentRoute = href.replace(/^\\./, '').replace(/\\.html$/, '') || '/';
+        if (!currentRoute.startsWith('/')) currentRoute = '/' + currentRoute;
+        post('STUDIO_ROUTE_CHANGE', { route: currentRoute });
+        return;
+      }
+    }
+    if (!inspectActive) return;
+    var target = ev.target;
+    if (!target || target === document.documentElement || (target.getAttribute && target.getAttribute('data-studio-internal'))) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var resolvedEl = locateWithSource(target);
+    ensureOverlays();
+    var r = resolvedEl.getBoundingClientRect();
+    selectOverlay.style.display = 'block';
+    selectOverlay.style.top = r.top + 'px';
+    selectOverlay.style.left = r.left + 'px';
+    selectOverlay.style.width = r.width + 'px';
+    selectOverlay.style.height = r.height + 'px';
+    post('STUDIO_ELEMENT_SELECTED', extractElementInfo(resolvedEl));
+  }, true);
+
+  window.addEventListener('message', function(ev) {
+    if (!ev.data || ev.data.target !== 'forma-code-runtime') return;
+    if (ev.data.type === 'STUDIO_SET_INSPECT_MODE') {
+      inspectActive = Boolean(ev.data.enabled);
+      if (!inspectActive && hoverOverlay) hoverOverlay.style.display = 'none';
+      if (!inspectActive && selectOverlay) selectOverlay.style.display = 'none';
+    }
+    if (ev.data.type === 'STUDIO_REQUEST_SNAPSHOT') {
+      var nodes = document.querySelectorAll('body *').length;
+      var root = document.body ? document.body.getBoundingClientRect() : { width: 0, height: 0 };
+      var textSample = (document.body && document.body.innerText ? document.body.innerText.trim().slice(0, 280) : '');
+      post('STUDIO_SNAPSHOT_RESULT', {
+        nodeCount: nodes,
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        viewportWidth: Math.round(root.width),
+        textDigest: textSample,
+        capturedAt: new Date().toLocaleTimeString()
+      });
+    }
+  });
+
+  window.addEventListener('load', function() {
+    post('STUDIO_RUNTIME_READY', { route: currentRoute, title: document.title || '' });
+  });
+})();
+</script>`;
+}
+
+function compileVueSfc(source: string, filePath: string): { js: string; css: string } {
+  const templateMatch = source.match(/<template>([\s\S]*?)<\/template>/i);
+  const scriptSetupMatch = source.match(/<script\s+setup[^>]*>([\s\S]*?)<\/script>/i);
+  const scriptMatch = source.match(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/i);
+  const styleMatches = Array.from(source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi));
+
+  const templateHtml = annotateOpeningTags(
+    templateMatch ? templateMatch[1].trim() : '<div></div>',
+    filePath,
+    'html'
+  );
+  const css = styleMatches.map((m) => m[1]).join('\n');
+
+  if (scriptSetupMatch) {
+    const rawScript = scriptSetupMatch[1];
+    const importLines: string[] = [];
+    const bodyLines: string[] = [];
+    const exposedNames = new Set<string>();
+
+    for (const line of rawScript.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('import ')) {
+        importLines.push(line);
+        const defaultImp = trimmed.match(/^import\s+([A-Za-z0-9_$]+)\s+from/);
+        if (defaultImp) exposedNames.add(defaultImp[1]);
+        continue;
+      }
+      bodyLines.push(line);
+      const declMatch = trimmed.match(/^(?:const|let|var|function)\s+([A-Za-z0-9_$]+)/);
+      if (declMatch) exposedNames.add(declMatch[1]);
+    }
+
+    const js = `
+import { defineComponent } from 'vue';
+${importLines.join('\n')}
+export default defineComponent({
+  template: ${JSON.stringify(templateHtml)},
+  setup() {
+${bodyLines.join('\n')}
+    return { ${Array.from(exposedNames).join(', ')} };
+  }
+});`;
+    return { js, css };
+  }
+
+  if (scriptMatch) {
+    const raw = scriptMatch[1].replace(
+      /export\s+default\s+\{/,
+      () => `export default { template: ${JSON.stringify(templateHtml)},`
+    );
+    return { js: raw, css };
+  }
+
+  return {
+    js: `import { defineComponent } from 'vue'; export default defineComponent({ template: ${JSON.stringify(templateHtml)} });`,
+    css,
+  };
+}
+
 export async function bundleCodeProject(
   filesMap: Record<string, VirtualCodeFile>,
   activeRoute = '/',
