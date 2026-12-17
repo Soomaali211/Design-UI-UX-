@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { CanvasElement, FontFamilyOption } from '../types/studio';
 import { normalizeAngle } from '../utils/canvasTransforms';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface ContextualSelectionBarProps {
   selectedElements: CanvasElement[];
@@ -155,6 +156,10 @@ export const ContextualSelectionBar: React.FC<ContextualSelectionBarProps> = ({
       role="toolbar"
       aria-label="Selection quick actions"
     >
+      <div className="hidden sm:flex flex-col justify-center max-w-[112px] min-w-[88px] px-1 border-r border-[#2E3340] shrink-0">
+        <span className="text-[9px] font-semibold text-slate-300">Selection</span>
+        <SomaliHelpText helpId="canvas_selection_bar" className="text-[8px] leading-tight text-slate-400" />
+      </div>
       {!isWide && (
         <>
           <button
