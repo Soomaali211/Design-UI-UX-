@@ -469,6 +469,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <span className="flex items-center gap-2"><Grid className="w-3.5 h-3.5 text-slate-400" /> Grid</span>
                 <span className="text-[10px] font-mono text-slate-400">{workspace.showGrid ? 'ON' : 'OFF'}</span>
               </button>
+              <SomaliHelpText helpId="canvas_view_aids" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
               <button
                 type="button"
                 onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
@@ -477,6 +478,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <span className="flex items-center gap-2"><Magnet className="w-3.5 h-3.5 text-slate-400" /> Snap &amp; Guides</span>
                 <span className="text-[10px] font-mono text-slate-400">{workspace.snapToGrid ? 'ON' : 'OFF'}</span>
               </button>
+              <SomaliHelpText helpId="canvas_view_aids" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
               <button
                 type="button"
                 onClick={() => onUpdateWorkspace({ showRulers: !workspace.showRulers })}
