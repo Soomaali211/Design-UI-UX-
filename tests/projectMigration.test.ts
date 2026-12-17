@@ -133,7 +133,7 @@ test('migrateRecordNonDestructive migrates UI/mixed without mutating input and q
     gis: { provider: 'osm' },
     codeProject: { files: { 'index.html': '<h1>Hi</h1>' } },
   });
-  assert.equal(isPureUiDesignProject(mixedResult.project), true);
+  assert.equal(isPureUiDesignProject(mixedResult.project), false);
   assert.equal(JSON.stringify(mixedRaw), mixedSnapshot);
 
   const gisResult = migrateRecordNonDestructive({ metadata: { id: 'g1', applicationType: 'gis' } });
