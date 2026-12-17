@@ -467,6 +467,22 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     relatedIds: ['canvas_rulers', 'alignment', 'canvas_workspace'],
   },
 
+
+  canvas_background: {
+    id: 'canvas_background', englishLabel: 'Canvas Background', level: 1, displayMode: 'popover',
+    whatItIs: 'Canvas Background waa midabka aagga shaqada ee ka dambeeya naqshaddaada.',
+    whatItDoes: 'Dooro midab ka mid ah muunadaha si aad u beddesho muuqaalka aagga Canvas-ka; tani ma beddelayso midabada walxaha naqshadda.',
+    whyItMatters: 'Midab ku habboon wuxuu kaa caawin karaa inaad si cad u aragto walxaha iyo kala duwanaanshahooda.',
+    relatedIds: ['canvas_workspace', 'canvas_view_aids'],
+  },
+  canvas_panels: {
+    id: 'canvas_panels', englishLabel: 'Canvas Panels', level: 1, displayMode: 'popover',
+    whatItIs: 'Panels waa qaybaha dhinacyada iyo hoose ee Canvas-ka ee lagu maamulo lakabyada, sifooyinka iyo bogagga.',
+    whatItDoes: 'Layers & Assets wuxuu furaa qaybta bidix, Inspector qaybta midig, Pages & Flow qaybta hoose; Focus Canvas wuxuu qariyaa panels-ka si aagga naqshaddu u ballaadho.',
+    whyItMatters: 'Waxay kuu oggolaanayaan inaad habayso goobta shaqada iyadoo ku xiran hawsha aad qabanayso.',
+    relatedIds: ['layers_panel', 'inspector_panel', 'workspace_bottom_panel', 'canvas_workspace'],
+  },
+
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
