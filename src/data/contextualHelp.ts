@@ -426,6 +426,22 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     whyItMatters: 'Waxay kuu sahlaysaa inaad hubiso xogta juqraafiyeed ka hor intaadan dhoofin ama la wadaagin.',
     relatedIds: ['gis_workspace', 'canvas_workspace'],
   },
+
+  canvas_minimap: {
+    id: 'canvas_minimap', englishLabel: 'Minimap', level: 1, displayMode: 'popover',
+    whatItIs: 'Minimap waa sawir yar oo muujinaya guud ahaan Canvas-ka, walxaha ku jira iyo meesha shaashaddu hadda eegayso.',
+    whatItDoes: 'Taabo ama jiid meel ka mid ah Minimap-ka si aad Canvas-ka ugu wareegto goobtaas.',
+    whyItMatters: 'Waxay kuu sahlaysaa inaad si degdeg ah u hesho qaybaha kala fog ee naqshad weyn.',
+    relatedIds: ['canvas_workspace', 'constraints', 'layers_panel'],
+  },
+  canvas_context_menu: {
+    id: 'canvas_context_menu', englishLabel: 'Canvas Context Menu', level: 1, displayMode: 'popover',
+    whatItIs: 'Context Menu waa liiska amarrada soo baxa marka aad gujiso walaxda adigoo adeegsanaya badhanka midig ama habka u dhigma.',
+    whatItDoes: 'Waxaad ka samayn kartaa nuqul, kooxayn, kala hormarin, qufulid, qarin, tirtirid ama dejinta Component iyo Interaction.',
+    whyItMatters: 'Waxay kuu soo dhowaynaysaa amarrada la xiriira walaxda aad dooratay adigoon ka raadin menus kale.',
+    relatedIds: ['layers_panel', 'reusable_components', 'canvas_workspace'],
+  },
+
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
