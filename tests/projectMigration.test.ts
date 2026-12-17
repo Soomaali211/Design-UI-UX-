@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createStarterProject } from '../src/utils/defaults';
 import { validateProjectDesign } from '../src/utils/designValidator';
 import { isPureUiDesignProject } from '../src/utils/projectClassification';
+import { normalizeVisualProject } from '../src/utils/studioReducer';
 import {
   auditStoredProjects,
   createMigrationBackupBundle,
@@ -129,7 +130,11 @@ test('migrateRecordNonDestructive migrates UI/mixed without mutating input and q
   assert.ok(mixedResult.project);
   assert.equal('gis' in (mixedResult.project as unknown as Record<string, unknown>), false);
   assert.equal('codeProject' in (mixedResult.project as unknown as Record<string, unknown>), false);
-  assert.equal(isPureUiDesignProject(mixedResult.project), true);
+  assert.deepEqual(mixedResult.project?.legacyPayload, {
+    gis: { provider: 'osm' },
+    codeProject: { files: { 'index.html': '<h1>Hi</h1>' } },
+  });
+  assert.equal(isPureUiDesignProject(mixedResult.project), false);
   assert.equal(JSON.stringify(mixedRaw), mixedSnapshot);
 
   const gisResult = migrateRecordNonDestructive({ metadata: { id: 'g1', applicationType: 'gis' } });
@@ -141,6 +146,51 @@ test('migrateRecordNonDestructive migrates UI/mixed without mutating input and q
 
   const unknownResult = migrateRecordNonDestructive({ foo: 'bar' });
   assert.equal(unknownResult.status, 'quarantined_no_ui');
+});
+
+test('normalization preserves single GIS and Code workspace payloads for their original workspace', () => {
+  const gisPayload = { applicationType: 'gis', mapProvider: 'osm', layers: [{ id: 'layer-1' }] };
+  const codePayload = {
+    sourceType: 'zip',
+    files: { 'index.html': { path: 'index.html', content: '<h1>Code</h1>' } },
+    originalFiles: {},
+    backups: [],
+    analysis: { framework: 'html_css_js' },
+    envVars: {},
+  };
+
+  const gisProject = normalizeVisualProject({
+    ...makeRawUi('gis-workspace', '2026-01-01T00:00:00.000Z'),
+    gis: gisPayload,
+  });
+  assert.deepEqual(gisProject.gis, gisPayload);
+  assert.equal(gisProject.codeProject, undefined);
+  assert.deepEqual(normalizeVisualProject(gisProject).gis, gisPayload);
+
+  const codeProject = normalizeVisualProject({
+    ...makeRawUi('code-workspace', '2026-01-01T00:00:00.000Z'),
+    metadata: {
+      ...makeRawUi('code-workspace', '2026-01-01T00:00:00.000Z').metadata,
+      applicationType: 'code',
+    },
+    codeProject: codePayload,
+  });
+  assert.deepEqual(codeProject.codeProject, codePayload);
+  assert.equal(codeProject.gis, undefined);
+  assert.deepEqual(normalizeVisualProject(codeProject).codeProject, codePayload);
+
+  const mixed = normalizeVisualProject({
+    ...makeRawUi('mixed-workspace', '2026-01-01T00:00:00.000Z'),
+    gis: gisPayload,
+    codeProject: codePayload,
+  });
+  assert.equal(mixed.gis, undefined);
+  assert.equal(mixed.codeProject, undefined);
+  assert.deepEqual(mixed.legacyPayload, { gis: gisPayload, codeProject: codePayload });
+  assert.deepEqual(normalizeVisualProject(mixed).legacyPayload, {
+    gis: gisPayload,
+    codeProject: codePayload,
+  });
 });
 
 test('gis_map_ui starter project is a valid pure UI project with offline SVG map asset', () => {

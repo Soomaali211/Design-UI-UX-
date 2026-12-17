@@ -124,11 +124,11 @@ export function GisBottomPanel({
             : `${gis.mapProvider.toUpperCase()} · ${gis.basemapStyle}`,
       },
       {
-        label: 'Offline / Field Readiness',
-        ok: !gis.offlineSupport || gis.layers.length > 0,
+        label: 'Basemap / Vector Preview',
+        ok: true,
         detail: gis.offlineSupport
-          ? 'Offline vector grid & local persistence active'
-          : 'Online tile streaming mode',
+          ? 'Vector-only preview is available; basemap tiles are not downloaded or cached.'
+          : 'Online basemap tiles are streamed; no offline tile cache is configured.',
       },
     ];
   }, [gis]);

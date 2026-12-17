@@ -9,6 +9,10 @@ import { ExportDialogModal } from './components/ExportDialogModal';
 import { NewProjectHubView } from './components/NewProjectHubView';
 import { SettingsModal, SettingsModalTab } from './components/SettingsModal';
 import { VisualCanvasEditor } from './components/VisualCanvasEditor';
+import { importZipArchive } from './utils/codeProjectImporter';
+import { createStarterGisConfig } from './utils/gisDefaults';
+import { CodeStudioWorkspace } from './components/code/CodeStudioWorkspace';
+import { GisCanvasWorkspace } from './components/gis/GisCanvasWorkspace';
 import {
   AppSettingsConfig,
   ProjectState,
@@ -63,6 +67,13 @@ export default function App() {
 
   // Canvas-First boot: open directly into the active workspace; Projects Hub stays one tap away.
   const [screen, setScreen] = useState<'new_project' | 'canvas'>('canvas');
+  const [activeWorkspace, setActiveWorkspace] = useState<'canvas' | 'gis' | 'code'>(() =>
+    history.present.gis && !history.present.codeProject
+      ? 'gis'
+      : history.present.codeProject && !history.present.gis
+      ? 'code'
+      : 'canvas'
+  );
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspaceState());
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>(() => listSavedProjects());
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
@@ -114,6 +125,9 @@ export default function App() {
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
+  // Mixed legacy projects stay in Canvas so neither workspace hides the other payload.
+  const isCodeProject = activeWorkspace === 'code' && Boolean(project.codeProject);
+  const isGisProject = activeWorkspace === 'gis' && Boolean(project.gis);
 
   // Undo/redo, page changes, and deleting the active selection clear selectedIds.
   // Do not leave the Inspector pointing at a non-existent selected element.
@@ -440,6 +454,7 @@ export default function App() {
       .then(() => refreshSavedProjects())
       .catch(() => setSaveFlash(false));
     dispatch({ type: 'LOAD_PROJECT', project: created });
+    setActiveWorkspace('canvas');
     setWorkspace((prev) => ({
       ...prev,
       previewMode: 'canvas',
@@ -454,6 +469,9 @@ export default function App() {
     void loadProjectPersistent(id).then((loaded) => {
       if (loaded) {
         dispatch({ type: 'LOAD_PROJECT', project: loaded });
+        setActiveWorkspace(
+          loaded.gis && !loaded.codeProject ? 'gis' : loaded.codeProject && !loaded.gis ? 'code' : 'canvas'
+        );
         setWorkspace((prev) => ({
           ...prev,
           previewMode: 'canvas',
@@ -463,6 +481,56 @@ export default function App() {
         setScreen('canvas');
       }
     });
+  };
+
+  const handleImportCodeProject = async (file: File) => {
+    const importedCode = await importZipArchive(file);
+    const base = createStarterProject({
+      template: 'blank',
+      name: file.name.replace(/\.zip$/i, '') || 'Imported Code Project',
+      description: 'Imported source project',
+    });
+    const created: ProjectState = {
+      ...base,
+      codeProject: importedCode,
+      metadata: { ...base.metadata, category: 'Code Project' },
+    };
+    await saveProjectPersistent(created);
+    dispatch({ type: 'LOAD_PROJECT', project: created });
+    setActiveWorkspace('code');
+    setWorkspace((prev) => ({
+      ...prev,
+      previewMode: 'canvas',
+      bottomFullscreen: 'none',
+      selectionTarget: 'canvas',
+    }));
+    await refreshProjectsAndAudit();
+    setScreen('canvas');
+  };
+
+  const handleCreateGisWorkspace = async () => {
+    const base = createStarterProject({
+      template: 'gis_map_ui',
+      name: 'GIS Workspace',
+      description: 'Map-first geospatial workspace',
+    });
+    const gis = {
+      ...createStarterGisConfig({ offlineSupport: false }),
+      center: [0, 0] as [number, number],
+      zoom: 2,
+      layers: [],
+      offlineSupport: false,
+    };
+    const created: ProjectState = {
+      ...base,
+      gis,
+      metadata: { ...base.metadata, category: 'GIS Project' },
+    };
+    await saveProjectPersistent(created);
+    dispatch({ type: 'LOAD_PROJECT', project: created });
+    setActiveWorkspace('gis');
+    await refreshProjectsAndAudit();
+    setScreen('canvas');
   };
 
   const handleRenameSavedProject = async (id: string, nextName: string) => {
@@ -486,6 +554,9 @@ export default function App() {
   const handleImportCrossPlatformBundle = async (loaded: ProjectState) => {
     await saveProjectPersistent(loaded);
     dispatch({ type: 'LOAD_PROJECT', project: loaded });
+    setActiveWorkspace(
+      loaded.gis && !loaded.codeProject ? 'gis' : loaded.codeProject && !loaded.gis ? 'code' : 'canvas'
+    );
     setWorkspace((prev) => ({
       ...prev,
       previewMode: 'canvas',
@@ -555,12 +626,49 @@ export default function App() {
             savedProjects={savedProjects}
             onCreateProject={handleCreateConfiguredProject}
             onOpenExistingProject={handleOpenExistingProject}
-            onResumeCurrentCanvas={() => setScreen('canvas')}
+            onResumeCurrentCanvas={() => {
+              setActiveWorkspace('canvas');
+              setScreen('canvas');
+            }}
             onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
             onDuplicateSavedProject={(id) => void handleDuplicateSavedProject(id)}
             onOpenSettings={handleOpenSettings}
             onImportCrossPlatformBundle={handleImportCrossPlatformBundle}
+            onImportCodeProject={handleImportCodeProject}
+            onCreateGisWorkspace={() => {
+              void handleCreateGisWorkspace().catch(() => setSaveError(true));
+            }}
             migrationPendingCount={migrationPendingCount}
+          />
+        ) : isCodeProject ? (
+          <CodeStudioWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
+          />
+        ) : isGisProject ? (
+          <GisCanvasWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
           />
         ) : (
           <VisualCanvasEditor
@@ -634,14 +742,16 @@ export default function App() {
           </div>
         )}
 
-        <AiDesignAssistantDrawer
-          open={aiDrawerOpen}
-          onClose={() => setAiDrawerOpen(false)}
-          project={project}
-          activePage={activePage}
-          selectedIds={history.selectedIds}
-          onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
-        />
+        {!isCodeProject && !isGisProject && (
+          <AiDesignAssistantDrawer
+            open={aiDrawerOpen}
+            onClose={() => setAiDrawerOpen(false)}
+            project={project}
+            activePage={activePage}
+            selectedIds={history.selectedIds}
+            onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
+          />
+        )}
 
         <SettingsModal
           open={settingsOpen}

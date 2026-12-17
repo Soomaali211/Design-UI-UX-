@@ -306,6 +306,6 @@ test('Design System tokens, saved/recent colors, Home page & flow edges, validat
   } as unknown as ProjectState;
   const normalizedGis = normalizeVisualProject(legacyGis);
   assert.equal(normalizedGis.metadata.applicationType, 'standard');
-  assert.equal((normalizedGis as ProjectState & { gis?: unknown }).gis, undefined);
+  assert.deepEqual((normalizedGis as ProjectState & { gis?: unknown }).gis, legacyGis.gis);
   assert.ok(normalizedGis.pages[0].elements.length > 0);
 });

@@ -749,16 +749,47 @@ export async function exportAllProjectsBackupZip(): Promise<{
   base64: string;
   count: number;
 }> {
-  const summaries = await listProjectsPersistent();
+  // Export raw records directly: normalizing here could omit GIS-only, code-only,
+  // mixed, or malformed records from a safety backup.
+  const [records, quarantined] = await Promise.all([
+    listRawStoredRecords(),
+    listQuarantinedRecords(),
+  ]);
   const zip = new JSZip();
-  let count = 0;
+  const manifestRecords: Array<{ id: string; source: RawStoredRecord['source']; file: string }> = [];
 
-  for (const s of summaries) {
-    const full = await loadProjectPersistent(s.id);
-    if (!full) continue;
-    zip.file(`${sanitizeProjectId(full.metadata.id)}.forma.json`, JSON.stringify(full, null, 2));
-    count++;
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    const file = `records/${sanitizeProjectId(record.id)}.${record.source}.${index + 1}.json`;
+    zip.file(file, JSON.stringify(record.raw ?? null, null, 2));
+    manifestRecords.push({ id: record.id, source: record.source, file });
   }
+
+  for (const record of quarantined) {
+    const file = `quarantine/${sanitizeProjectId(record.id)}.json`;
+    zip.file(file, JSON.stringify(record.raw ?? null, null, 2));
+  }
+
+  zip.file(
+    'backup-manifest.json',
+    JSON.stringify(
+      {
+        format: 'forma-studio-raw-storage-backup',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        recordCount: records.length,
+        quarantinedCount: quarantined.length,
+        records: manifestRecords,
+        quarantined: quarantined.map((record) => ({
+          id: record.id,
+          quarantinedAt: record.quarantinedAt,
+          file: `quarantine/${sanitizeProjectId(record.id)}.json`,
+        })),
+      },
+      null,
+      2
+    )
+  );
 
   const [base64, blob] = await Promise.all([
     zip.generateAsync({ type: 'base64' }),
@@ -768,10 +799,9 @@ export async function exportAllProjectsBackupZip(): Promise<{
     filename: `forma-studio-backup-${new Date().toISOString().slice(0, 10)}.zip`,
     blob,
     base64,
-    count,
+    count: records.length + quarantined.length,
   };
 }
-
 function validateAndNormalizeImportedUi(raw: unknown): ProjectState {
   const cls = classifyProjectRecord(raw);
   if (!cls.containsUiDesignData) {

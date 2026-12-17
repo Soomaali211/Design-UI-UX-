@@ -56,6 +56,15 @@ test('flags UI projects with GIS or code payloads as mixed for manual migration 
   assert.equal(codeMixed.kind, 'mixed');
   assert.equal(codeMixed.isUiDesignProject, false);
   assert.equal(codeMixed.containsUiDesignData, true);
+
+  const normalizedMixed = uiProject({
+    legacyPayload: { gis: { layers: [] }, codeProject: { files: {} } },
+  });
+  const preserved = classifyProjectRecord(normalizedMixed);
+  assert.equal(preserved.kind, 'mixed');
+  assert.equal(preserved.hasGisPayload, true);
+  assert.equal(preserved.hasCodePayload, true);
+  assert.equal(preserved.containsUiDesignData, true);
 });
 
 test('does not guess when the record is malformed or lacks UI document structure', () => {

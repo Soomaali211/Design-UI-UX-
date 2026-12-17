@@ -290,7 +290,7 @@ export function GisTopToolbar({
             <button
               type="button"
               onClick={() => onUpdateWorkspace({ offlinePreview: !workspace.offlinePreview })}
-              title="Toggle offline vector/grid preview"
+              title="Show a vector-only preview; map tiles are not downloaded or cached."
               className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border ${
                 workspace.offlinePreview
                   ? 'bg-amber-950/70 border-amber-600/70 text-amber-200'
@@ -299,7 +299,7 @@ export function GisTopToolbar({
             >
               <WifiOff className="w-3 h-3" />
               <span className="hidden md:inline">
-                {workspace.offlinePreview ? 'Offline Mode' : 'Online'}
+                {workspace.offlinePreview ? 'Vector Preview' : 'Basemap On'}
               </span>
             </button>
           )}

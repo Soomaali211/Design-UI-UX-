@@ -195,6 +195,136 @@ export type DesignColorTokenKey =
 
 export type ApplicationCategoryType = 'standard';
 
+
+export type GISApplicationType =
+  | 'web_gis'
+  | 'mobile_gis'
+  | 'desktop_gis'
+  | 'cross_platform_gis';
+
+export type GISMapLayout =
+  | 'map_first'
+  | 'map_sidebar'
+  | 'map_dashboard'
+  | 'field_collection'
+  | 'map_attribute_table';
+
+export type GISMapProvider = 'osm' | 'maplibre' | 'custom';
+
+export type GISBasemapStyle =
+  | 'streets'
+  | 'satellite'
+  | 'terrain'
+  | 'light'
+  | 'dark'
+  | 'custom';
+
+export type GISCoordinateSystem = 'EPSG:4326' | 'EPSG:3857' | 'UTM' | 'custom';
+
+export type GISCapabilityId =
+  | 'gps_geolocation'
+  | 'offline_maps'
+  | 'layer_management'
+  | 'feature_editing'
+  | 'point_drawing'
+  | 'line_drawing'
+  | 'polygon_drawing'
+  | 'area_measurement'
+  | 'distance_measurement'
+  | 'spatial_search'
+  | 'attribute_tables'
+  | 'map_export'
+  | 'geospatial_data_import';
+
+export type GISGeometryType = 'Point' | 'LineString' | 'Polygon';
+
+export interface GISFeature {
+  id: string;
+  geometryType: GISGeometryType;
+  coordinates: unknown;
+  properties: Record<string, string | number | boolean>;
+}
+
+export interface GISLayerStyle {
+  fillColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  radius: number;
+  dashed?: boolean;
+}
+
+export interface GISLayer {
+  id: string;
+  name: string;
+  description?: string;
+  geometryType: GISGeometryType;
+  visible: boolean;
+  opacity: number;
+  zIndex: number;
+  style: GISLayerStyle;
+  features: GISFeature[];
+}
+
+export interface GISProjectConfig {
+  applicationType: 'gis';
+  gisApplicationType: GISApplicationType;
+  mapLayout: GISMapLayout;
+  mapProvider: GISMapProvider;
+  customTileUrl?: string;
+  basemapStyle: GISBasemapStyle;
+  coordinateReferenceSystem: GISCoordinateSystem;
+  customCrsCode?: string;
+  enabledGISFeatures: GISCapabilityId[];
+  offlineSupport: boolean;
+  gpsSupport: boolean;
+  center: [number, number];
+  zoom: number;
+  layers: GISLayer[];
+}
+
+export type GISWorkspaceTool =
+  | 'select'
+  | 'pan'
+  | 'identify'
+  | 'draw_point'
+  | 'draw_line'
+  | 'draw_polygon'
+  | 'measure_distance'
+  | 'measure_area';
+
+export type GISLeftSection =
+  | 'layers'
+  | 'basemaps'
+  | 'data_sources'
+  | 'legend'
+  | 'tools'
+  | 'assets'
+  | 'structure';
+
+export type GISBottomTab =
+  | 'attribute_table'
+  | 'coordinates'
+  | 'layer_info'
+  | 'validation'
+  | 'user_flow';
+
+export interface GISWorkspaceState {
+  leftOpen: boolean;
+  leftWidth: number;
+  leftSection: GISLeftSection;
+  rightOpen: boolean;
+  rightWidth: number;
+  bottomOpen: boolean;
+  bottomHeight: number;
+  bottomTab: GISBottomTab;
+  activeTool: GISWorkspaceTool;
+  selectedLayerId: string | null;
+  selectedFeatureId: string | null;
+  cursorCoord: { lat: number; lng: number } | null;
+  offlinePreview: boolean;
+}
+
+
 export interface ProjectMetadata {
   id: string;
   name: string;
@@ -927,6 +1057,87 @@ export interface CodeProjectAnalysis {
   analyzedAt: string;
 }
 
+export interface CodeBackupSnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  files: Record<string, CodeFileEntry>;
+}
+
+export interface CodeProjectConfig {
+  sourceType: 'zip' | 'folder' | 'files' | 'git' | 'sample';
+  sourceOrigin?: string;
+  importedAt: string;
+  files: Record<string, CodeFileEntry>;
+  originalFiles: Record<string, CodeFileEntry>;
+  backups: CodeBackupSnapshot[];
+  analysis: CodeProjectAnalysis;
+  envVars: Record<string, string>;
+}
+
+export type CodeStudioMode = 'design' | 'code' | 'preview';
+export type CodeLeftSection = 'files' | 'structure' | 'routes' | 'analysis' | 'backups';
+export type CodeBottomTab = 'build' | 'console' | 'diagnostics' | 'responsive' | 'terminal';
+
+export interface CodeStudioWorkspaceState {
+  leftOpen: boolean;
+  leftWidth: number;
+  leftSection: CodeLeftSection;
+  rightOpen: boolean;
+  rightWidth: number;
+  bottomOpen: boolean;
+  bottomHeight: number;
+  bottomTab: CodeBottomTab;
+  mode: CodeStudioMode;
+  viewport: BreakpointMode;
+  orientation: ScreenOrientation;
+  zoom: number;
+  fullscreen: boolean;
+  activeFilePath: string | null;
+  openTabs: string[];
+  targetLine: number | null;
+  activeRoute: string;
+}
+
+export interface InspectedCssRule {
+  selector: string;
+  file: string;
+  line: number;
+  declarations: Record<string, string>;
+}
+
+export interface InspectedElementInfo {
+  inspectId: string;
+  tagName: string;
+  componentName: string;
+  idAttr?: string;
+  className: string;
+  textContent: string;
+  sourceFile: string | null;
+  sourceLine: number | null;
+  sourceColumn: number | null;
+  rect: { width: number; height: number; x: number; y: number };
+  computedStyles: {
+    color: string;
+    backgroundColor: string;
+    fontSize: string;
+    fontWeight: string;
+    fontFamily: string;
+    padding: string;
+    margin: string;
+    borderRadius: string;
+    borderWidth: string;
+    borderColor: string;
+    display: string;
+    gap: string;
+  };
+  inlineStyle: Record<string, string>;
+  parentSummary: string | null;
+  childrenSummary: string[];
+  matchedCssRules: InspectedCssRule[];
+  isDynamicText?: boolean;
+}
+
 export interface ProjectState {
   version: number;
   metadata: ProjectMetadata;
@@ -942,6 +1153,10 @@ export interface ProjectState {
   prototypeStartPageId?: string;
   enabledLibraryIds?: string[];
   libraryLinks?: Record<string, LibraryLinkState>;
+  /** Original non-UI payloads retained when a mixed legacy record is opened in Canvas. */
+  legacyPayload?: { gis?: unknown; codeProject?: unknown };
+  gis?: GISProjectConfig;
+  codeProject?: CodeProjectConfig;
   approval: ApprovalState;
 }
 

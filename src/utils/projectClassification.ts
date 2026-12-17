@@ -59,8 +59,11 @@ export function classifyProjectRecord(value: unknown): ProjectClassification {
   const metadata = isRecord(value.metadata) ? value.metadata : {};
   const applicationType = metadata.applicationType;
   const hasUiDocument = hasUiDocumentShape(value);
-  const hasGisPayload = applicationType === 'gis' || isRecord(value.gis);
-  const hasCodePayload = applicationType === 'code' || isRecord(value.codeProject);
+  const legacyPayload = isRecord(value.legacyPayload) ? value.legacyPayload : {};
+  const hasGisPayload =
+    applicationType === 'gis' || isRecord(value.gis) || isRecord(legacyPayload.gis);
+  const hasCodePayload =
+    applicationType === 'code' || isRecord(value.codeProject) || isRecord(legacyPayload.codeProject);
   const reasons: string[] = [];
 
   if (hasUiDocument) reasons.push('Contains a valid UI design document structure.');
