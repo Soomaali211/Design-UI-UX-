@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SomaliHelpText } from './SomaliHelpText';
 import {
   AlertTriangle,
   Archive,
@@ -354,6 +355,7 @@ export const SettingsModal: React.FC<Props> = ({
       className="fixed inset-0 z-[1200] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6"
     >
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <SomaliHelpText helpId="settings_modal" className="px-4 sm:px-6 pt-2 pb-1"/>
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 bg-[#181A1F] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
