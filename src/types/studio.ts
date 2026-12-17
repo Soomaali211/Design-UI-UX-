@@ -195,7 +195,6 @@ export type DesignColorTokenKey =
 
 export type ApplicationCategoryType = 'standard';
 
-export type ApplicationCategoryType = 'standard' | 'gis' | 'code';
 
 export type GISApplicationType =
   | 'web_gis'
