@@ -635,7 +635,9 @@ export default function App() {
             onOpenSettings={handleOpenSettings}
             onImportCrossPlatformBundle={handleImportCrossPlatformBundle}
             onImportCodeProject={handleImportCodeProject}
-            onCreateGisWorkspace={() => void handleCreateGisWorkspace()}
+            onCreateGisWorkspace={() => {
+              void handleCreateGisWorkspace().catch(() => setSaveError(true));
+            }}
             migrationPendingCount={migrationPendingCount}
           />
         ) : isCodeProject ? (
