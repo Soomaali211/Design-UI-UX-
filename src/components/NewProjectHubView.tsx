@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { SomaliHelpText } from './SomaliHelpText';
 import {
   AlertTriangle,
   ArrowRight,
@@ -255,6 +256,7 @@ export const NewProjectHubView: React.FC<NewProjectHubViewProps> = ({
 
   return (
     <div className="h-full flex flex-col bg-[#F1F3F5] text-slate-900 overflow-hidden">
+      <SomaliHelpText helpId="project_hub" className="px-4 pt-2"/>
       {/* Studio Top Bar */}
       <header className="min-h-[56px] px-3 sm:px-5 bg-[#181A1F] text-white border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
