@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { SomaliHelpText } from '../SomaliHelpText';
 import {
   AlertCircle,
   AlertTriangle,
@@ -204,6 +205,8 @@ export function CodeBottomPanel({
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 shrink-0"><SomaliHelpText helpId="code_bottom_panel" className="!text-slate-400" /></div>
 
       <div className="flex-1 min-h-0 overflow-auto p-3 text-xs">
         {/* 1. BUILD OUTPUT */}
