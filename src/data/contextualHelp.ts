@@ -321,6 +321,59 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     whatItDoes: 'Dooro qayb haddii aad rabto inaad wax gaar ah beddesho (sida "Card-kan dhinaca midig dhig"), ama qor codsi guud sida "Mobile-ka hagaaji". Haddii amarku caddayn waayo, wuxuu ku weydiinayaa hal su’aal oo kooban.',
     relatedIds: ['workflow_responsive_testing', 'design_system'],
   },
+
+  // =========================================================================
+  // SOMALI CONTEXTUAL HELP – WORKSPACE AREAS
+  // =========================================================================
+  layers_panel: {
+    id: 'layers_panel', englishLabel: 'Layers & Pages', level: 1, displayMode: 'popover',
+    whatItIs: 'Halkan waxaad ku maamushaa bogagga mashruuca iyo lakabyada (Layers) ku jira bogga aad hadda naqshadaynayso.',
+    whatItDoes: 'Dooro lakab si aad u aragto ama u beddesho; jiid si aad u kala hormariso, halka Pages aad ku darto ama ku kala beddesho bogagga.',
+    whyItMatters: 'Kala habaynta saxda ahi waxay fududaysaa maaraynta naqshadaha waaweyn.',
+    relatedIds: ['z_index', 'workflow_sitemap'],
+  },
+  inspector_panel: {
+    id: 'inspector_panel', englishLabel: 'Properties Inspector', level: 1, displayMode: 'popover',
+    whatItIs: 'Inspector-ku wuxuu muujinayaa dejimaha iyo sifooyinka qaybta aad dooratay ama shaashadda hadda furan.',
+    whatItDoes: 'Waxaad ka beddeli kartaa cabbirka, booska, midabka, qoraalka, qaabka, iyo xiriirrada Prototype-ka iyadoo ku xiran qaybta la doortay.',
+    whyItMatters: 'Isbeddellada halkan lagu sameeyo waxay si toos ah uga muuqdaan Canvas-ka.',
+    relatedIds: ['constraints', 'design_tokens', 'prototype_interaction'],
+  },
+  variables_panel: {
+    id: 'variables_panel', englishLabel: 'Variables & Design Tokens', level: 1, displayMode: 'popover',
+    whatItIs: 'Variables waa qiimayaal dhexe oo aad u adeegsan karto midabbo, cabbirro, qoraallo iyo sifooyin kale oo naqshadda ah.',
+    whatItDoes: 'Samee Collection iyo Variable, dooro Mode, kadibna ku xidh qaybaha Canvas-ka si qiimayaasha hal meel looga maamulo.',
+    whyItMatters: 'Waxay kaa caawisaa in naqshaddu isku mid ahaato, isla markaana isbeddel ballaaran lagu sameeyo waqti yar.',
+    relatedIds: ['design_tokens', 'design_system'],
+  },
+  components_panel: {
+    id: 'components_panel', englishLabel: 'Components & Libraries', level: 1, displayMode: 'popover',
+    whatItIs: 'Qaybtani waxay kaydisaa qaybaha naqshadda ee dib loo isticmaali karo, sida Buttons, Cards, Headers iyo Forms.',
+    whatItDoes: 'Samee Component, geli bogag kale, maamul Variants, ama isticmaal Libraries si aad qaybaha mashruucyada ugu wadaagto.',
+    whyItMatters: 'Waxay yaraysaa shaqada soo noqnoqota waxayna ilaalisaa isku ekaanshaha naqshadda.',
+    relatedIds: ['reusable_components', 'workflow_reusable_components'],
+  },
+  canvas_workspace: {
+    id: 'canvas_workspace', englishLabel: 'Design Canvas', level: 1, displayMode: 'popover',
+    whatItIs: 'Canvas-ku waa goobta weyn ee aad ku dhisto kuna habayso shaashadaha app-ka adigoo adeegsanaya jiidid iyo dhigista qaybaha.',
+    whatItDoes: 'Dooro qalab, ku dar Frame, Text, Shape ama Image, kadibna dhaqaaji, cabbir ama habee qaybaha adigoo adeegsanaya Inspector-ka.',
+    whyItMatters: 'Waa meesha ugu weyn ee fikraddaada loogu beddelo naqshad muuqata oo la tijaabin karo.',
+    relatedIds: ['positioning', 'constraints', 'workflow_wireframe'],
+  },
+  gis_workspace: {
+    id: 'gis_workspace', englishLabel: 'GIS & Map Workspace', level: 1, displayMode: 'popover',
+    whatItIs: 'GIS Workspace waa goobta lagu dhiso laguna falanqeeyo khariidado, xog juqraafiyeed iyo lakabyo xogeed.',
+    whatItDoes: 'Waxaad dooran kartaa lakab, ku dari kartaa xog, sawiri kartaa dhibco, xariiqyo iyo polygons, cabbiri kartaa masaafad ama bed, sidoo kalena isticmaali kartaa GPS haddii qalabku oggolaado.',
+    whyItMatters: 'Waxay xogta goobaha u beddeshaa khariidad la fahmi karo oo la falanqayn karo.',
+    relatedIds: ['layers_panel', 'workflow_responsive_testing'],
+  },
+  code_studio: {
+    id: 'code_studio', englishLabel: 'Code Studio', level: 1, displayMode: 'popover',
+    whatItIs: 'Code Studio waa goobta lagu eego laguna maamulo koodhka mashruuca, laguna tijaabiyo muuqaalka app-ka.',
+    whatItDoes: 'Dooro Design Mode, Code Mode ama Live Preview; isticmaal File Explorer si aad u hesho faylasha, Console si aad u aragto fariimaha, iyo Rebuild si aad u cusboonaysiiso tijaabada.',
+    whyItMatters: 'Waxay isku xirtaa naqshadda iyo koodhka si aad u hubiso natiijada ka hor inta aan mashruuca la soo saarin.',
+    relatedIds: ['workflow_approval_handoff', 'canvas_workspace'],
+  },
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
