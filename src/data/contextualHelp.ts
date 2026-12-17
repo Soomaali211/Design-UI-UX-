@@ -458,6 +458,15 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     relatedIds: ['alignment', 'layers_panel', 'inspector_panel', 'canvas_workspace'],
   },
 
+
+  canvas_view_aids: {
+    id: 'canvas_view_aids', englishLabel: 'Canvas Aids', level: 1, displayMode: 'popover',
+    whatItIs: 'Canvas Aids waa qalab kaa caawiya inaad si sax ah u aragto, u cabbirto una waafajiso walxaha naqshadda.',
+    whatItDoes: 'Grid wuxuu muujiyaa shabag hagaya; Snap & Guides waxay walxaha ku qabtaan meelaha isku-aaddinta si ay si habaysan isugu safmaan.',
+    whyItMatters: 'Waxay hagaajiyaan saxnaanta iyo joogtaynta naqshadda, gaar ahaan marka walxo badan la habeeynayo.',
+    relatedIds: ['canvas_rulers', 'alignment', 'canvas_workspace'],
+  },
+
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
