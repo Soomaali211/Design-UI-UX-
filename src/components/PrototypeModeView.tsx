@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SomaliHelpText } from './SomaliHelpText';
 import {
   ArrowLeft,
   Check,
@@ -800,6 +801,7 @@ export const PrototypeModeView: React.FC<PrototypeModeViewProps> = ({
 
   return (
     <div ref={rootRef} className="h-full flex flex-col bg-[#1E2128] overflow-hidden">
+        <SomaliHelpText helpId="prototype_mode" className="mx-3 mt-2 mb-1 text-slate-400"/>
       {/* Compact Prototype Bar */}
       <div className="min-h-[48px] bg-[#14161B] border-b border-[#2D313B] px-2 sm:px-4 py-1 flex flex-wrap items-center justify-between gap-2 text-white shrink-0">
         <div className="flex items-center gap-2 min-w-0">
