@@ -6,6 +6,7 @@ import { StudioAction } from '../utils/studioReducer';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { HelpHint } from './HelpHint';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface ResponsiveEditorViewProps {
   project: ProjectState;
@@ -214,6 +215,7 @@ export const ResponsiveEditorView: React.FC<ResponsiveEditorViewProps> = ({
           <p className="text-xs text-slate-500">
             Strategy: <strong className="text-slate-700">{project.metadata.strategy}</strong>. Customize breakpoint overrides below.
           </p>
+          <SomaliHelpText helpId="responsive_breakpoints" />
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5 text-xs">
