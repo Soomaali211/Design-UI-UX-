@@ -32,6 +32,7 @@ import { formatOverridePathLabel } from '../engine/InstanceOverrideManager';
 import { getComponentSetAxes, getComponentVariantAxes, parseVariantLabel } from '../engine/VariantResolver';
 import { StudioAction } from '../utils/studioReducer';
 import { VariableBindButton } from './VariableBindButton';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface ComponentInspectorSectionProps {
   project: ProjectState;
@@ -326,6 +327,7 @@ export const ComponentInspectorSection: React.FC<ComponentInspectorSectionProps>
             {dependencies.length > 0 ? ` · ${dependencies.length} deps` : ''}
             {comp.version ? ` · v${comp.version}` : ''}
           </div>
+          <SomaliHelpText helpId="reusable_components" />
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {!isMain && mainRef && onSelectMainElement && (
