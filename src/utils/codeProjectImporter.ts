@@ -3,6 +3,11 @@ import { CodeFileEntry, CodeProjectConfig } from '../types/studio';
 import { analyzeCodeProject, detectFileLanguage, normalizeRepoPath } from './codeAnalyzer';
 
 const IGNORED_PREFIXES = ['node_modules/', '.git/', 'dist/', '.next/', 'build/', '.DS_Store'];
+const MAX_CODE_ZIP_BYTES = 20 * 1024 * 1024;
+const MAX_CODE_ZIP_FILES = 500;
+const MAX_CODE_ZIP_TOTAL_BYTES = 15 * 1024 * 1024;
+const MAX_CODE_ZIP_FILE_BYTES = 5 * 1024 * 1024;
+
 const BINARY_EXTS = new Set([
   'png',
   'jpg',
@@ -114,20 +119,48 @@ export function buildCodeProjectConfig(
 }
 
 export async function importZipArchive(file: File): Promise<CodeProjectConfig> {
+  if (file.size > MAX_CODE_ZIP_BYTES) {
+    throw new Error('Code ZIP exceeds the 20 MB upload limit.');
+  }
+
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
-  const files: Record<string, CodeFileEntry> = {};
+  const entries = Object.entries(zip.files).filter(([, entry]) => !entry.dir);
+  if (entries.length > MAX_CODE_ZIP_FILES) {
+    throw new Error(`Code ZIP contains more than ${MAX_CODE_ZIP_FILES} files.`);
+  }
 
-  const entries = Object.entries(zip.files);
+  const files: Record<string, CodeFileEntry> = {};
+  let totalBytes = 0;
+
   for (const [rawPath, zipObj] of entries) {
-    if (zipObj.dir) continue;
     const norm = normalizeRepoPath(rawPath);
     if (!norm || isIgnoredPath(norm)) continue;
+
+    // Check JSZip's declared uncompressed size before inflating when available.
+    const declaredSize = (
+      zipObj as unknown as { _data?: { uncompressedSize?: number } }
+    )._data?.uncompressedSize;
+    if (typeof declaredSize === 'number' && Number.isFinite(declaredSize)) {
+      if (declaredSize > MAX_CODE_ZIP_FILE_BYTES) {
+        throw new Error(`File "${norm}" exceeds the 5 MB per-file limit.`);
+      }
+      if (totalBytes + declaredSize > MAX_CODE_ZIP_TOTAL_BYTES) {
+        throw new Error('Code ZIP expands beyond the 15 MB total import limit.');
+      }
+    }
 
     const ext = norm.split('.').pop()?.toLowerCase() || '';
     const isBinary = BINARY_EXTS.has(ext);
     if (isBinary) {
       const bytes = await zipObj.async('uint8array');
+      if (bytes.byteLength > MAX_CODE_ZIP_FILE_BYTES) {
+        throw new Error(`File "${norm}" exceeds the 5 MB per-file limit.`);
+      }
+      totalBytes += bytes.byteLength;
+      if (totalBytes > MAX_CODE_ZIP_TOTAL_BYTES) {
+        throw new Error('Code ZIP expands beyond the 15 MB total import limit.');
+      }
       const mimeType = getMimeType(norm);
       const dataUrl = `data:${mimeType};base64,${uint8ToBase64(bytes)}`;
       files[norm] = {
@@ -140,11 +173,19 @@ export async function importZipArchive(file: File): Promise<CodeProjectConfig> {
       };
     } else {
       const content = await zipObj.async('string');
+      const size = new TextEncoder().encode(content).byteLength;
+      if (size > MAX_CODE_ZIP_FILE_BYTES) {
+        throw new Error(`File "${norm}" exceeds the 5 MB per-file limit.`);
+      }
+      totalBytes += size;
+      if (totalBytes > MAX_CODE_ZIP_TOTAL_BYTES) {
+        throw new Error('Code ZIP expands beyond the 15 MB total import limit.');
+      }
       files[norm] = {
         path: norm,
         content,
         isBinary: false,
-        size: content.length,
+        size,
         language: detectFileLanguage(norm, false),
       };
     }
