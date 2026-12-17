@@ -3,6 +3,7 @@ import { Copy, GitBranch, Link2, Plus, Trash2 } from 'lucide-react';
 import { SitemapPage } from '../types/studio';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface SitemapBuilderViewProps {
   pages: SitemapPage[];
@@ -94,6 +95,7 @@ export const SitemapBuilderView: React.FC<SitemapBuilderViewProps> = ({
               <HelpHint helpId="workflow_sitemap" />
             </div>
             <p className="text-xs text-slate-500 mt-0.5">Pages sync automatically with all prototype navbars.</p>
+            <SomaliHelpText helpId="workflow_sitemap" />
           </div>
 
           <div className="flex gap-1.5">
