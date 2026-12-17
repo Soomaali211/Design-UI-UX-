@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SomaliHelpText } from './SomaliHelpText';
 import {
   AlertCircle,
   AlertTriangle,
@@ -727,6 +728,8 @@ export const BottomWorkspacePanel: React.FC<BottomWorkspacePanelProps> = ({
           </button>
         </div>
       </div>
+
+      <div className="px-3 py-1.5 bg-white border-b border-slate-100 shrink-0"><SomaliHelpText helpId="workspace_bottom_panel" /></div>
 
       {/* Body */}
       {(workspace.bottomOpen || isSheet) && (
