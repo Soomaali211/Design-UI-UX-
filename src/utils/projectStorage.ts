@@ -756,7 +756,7 @@ export async function exportAllProjectsBackupZip(): Promise<{
     listQuarantinedRecords(),
   ]);
   const zip = new JSZip();
-  const manifestRecords: Array<{ id: string; source: RawRecordSource; file: string }> = [];
+  const manifestRecords: Array<{ id: string; source: RawStoredRecord['source']; file: string }> = [];
 
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
