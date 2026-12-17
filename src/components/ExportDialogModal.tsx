@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SomaliHelpText } from './SomaliHelpText';
 import { Check, Download, FileCode2, FileImage, FileJson, FileText, Package, X } from 'lucide-react';
 import { exportTokens } from '../engine/DesignTokenManager';
 import { resolvePageElementsWithVariables } from '../engine/VariableBindingManager';
@@ -332,6 +333,7 @@ export const ExportDialogModal: React.FC<ExportDialogModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-2xl bg-[#181A1F] border border-[#323744] text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
       >
+        <SomaliHelpText helpId="export_dialog" className="px-4 pt-2 pb-1 text-[#94A3B8]"/>
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#2A2E38]">
           <div>
             <h2 className="text-sm font-semibold text-white">Export Design</h2>
