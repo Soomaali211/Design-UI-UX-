@@ -469,7 +469,6 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <span className="flex items-center gap-2"><Grid className="w-3.5 h-3.5 text-slate-400" /> Grid</span>
                 <span className="text-[10px] font-mono text-slate-400">{workspace.showGrid ? 'ON' : 'OFF'}</span>
               </button>
-              <SomaliHelpText helpId="canvas_view_aids" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
               <button
                 type="button"
                 onClick={() => onUpdateWorkspace({ snapToGrid: !workspace.snapToGrid, showGuides: !workspace.snapToGrid })}
@@ -517,6 +516,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                   />
                 ))}
               </div>
+              <SomaliHelpText helpId="canvas_background" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
 
               <div className="h-px bg-[#2D313B] my-1" />
               <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -573,6 +573,7 @@ export const StudioTopToolbar: React.FC<StudioTopToolbarProps> = ({
                 <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
                 <span>Reset Layout</span>
               </button>
+              <SomaliHelpText helpId="canvas_panels" className="px-2 pb-1 text-[9px] leading-snug text-slate-400" />
             </div>
           </div>,
           document.body
