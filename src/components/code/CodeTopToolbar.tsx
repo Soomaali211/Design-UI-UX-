@@ -34,6 +34,7 @@ import {
   ProjectState,
   SavedProjectSummary,
 } from '../../types/studio';
+import { SomaliHelpText } from '../SomaliHelpText';
 
 interface Props {
   project: ProjectState;
@@ -118,6 +119,7 @@ export function CodeTopToolbar({
             <div className="text-[10px] text-slate-400 truncate">
               {codeProject.analysis.frameworkLabel} · {codeProject.analysis.fileCount} files
             </div>
+            <SomaliHelpText helpId="code_studio" className="text-slate-400 max-w-[220px] line-clamp-2" />
           </div>
 
           {/* Saved Projects Dropdown */}
