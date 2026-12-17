@@ -51,7 +51,7 @@ export const GIS_CRS_OPTIONS: { id: GISCoordinateSystem; label: string; desc: st
 
 export const GIS_CAPABILITIES: { id: GISCapabilityId; label: string; group: 'Field & Map' | 'Drawing & Edit' | 'Analysis & Data' }[] = [
   { id: 'gps_geolocation', label: 'GPS / Geolocation', group: 'Field & Map' },
-  { id: 'offline_maps', label: 'Offline Maps', group: 'Field & Map' },
+  { id: 'offline_maps', label: 'Vector-only preview (no cached map tiles)', group: 'Field & Map' },
   { id: 'layer_management', label: 'Layer Management', group: 'Field & Map' },
   { id: 'spatial_search', label: 'Spatial Search', group: 'Field & Map' },
   { id: 'feature_editing', label: 'Feature Editing', group: 'Drawing & Edit' },
