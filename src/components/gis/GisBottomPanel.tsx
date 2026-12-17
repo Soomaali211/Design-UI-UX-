@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { SomaliHelpText } from '../SomaliHelpText';
 import {
   AlertCircle,
   CheckCircle2,
@@ -222,6 +223,8 @@ export function GisBottomPanel({
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      <div className="px-3 py-1.5 bg-white border-b border-slate-100 shrink-0"><SomaliHelpText helpId="gis_bottom_panel" /></div>
 
       {/* Tab Body */}
       <div className="flex-1 min-h-0 overflow-auto p-3">
