@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { CanvasElement } from '../types/studio';
 import { getAbsoluteElementRect, Rect } from '../utils/canvasTransforms';
 import { bindCancelablePointerSession } from '../utils/pointerSession';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface CanvasMinimapProps {
   workspaceWidth: number;
@@ -69,8 +70,11 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
       className="hidden sm:flex flex-col absolute right-3 bottom-[68px] z-20 rounded-xl bg-[#181A1F]/92 backdrop-blur-md border border-[#323744] shadow-2xl overflow-hidden select-none"
       aria-label="Canvas minimap"
     >
-      <div className="flex items-center justify-between px-2 py-1 border-b border-[#272B35]">
-        <span className="text-[9px] font-semibold uppercase tracking-wider text-[#94A3B8]">Minimap</span>
+      <div className="flex items-start justify-between gap-1 px-2 py-1 border-b border-[#272B35]">
+        <div className="min-w-0">
+          <span className="text-[9px] font-semibold uppercase tracking-wider text-[#94A3B8]">Minimap</span>
+          <SomaliHelpText helpId="canvas_minimap" className="text-[8px] leading-tight text-[#94A3B8]" />
+        </div>
         <button
           type="button"
           onClick={onClose}
