@@ -9,6 +9,8 @@ import { ExportDialogModal } from './components/ExportDialogModal';
 import { NewProjectHubView } from './components/NewProjectHubView';
 import { SettingsModal, SettingsModalTab } from './components/SettingsModal';
 import { VisualCanvasEditor } from './components/VisualCanvasEditor';
+import { CodeStudioWorkspace } from './components/code/CodeStudioWorkspace';
+import { GisCanvasWorkspace } from './components/gis/GisCanvasWorkspace';
 import {
   AppSettingsConfig,
   ProjectState,
@@ -114,6 +116,9 @@ export default function App() {
 
   const project = history.present;
   const activePage = project.pages.find((p) => p.id === project.activePageId) || project.pages[0];
+  // Mixed legacy projects stay in Canvas so neither workspace hides the other payload.
+  const isCodeProject = Boolean(project.codeProject) && !project.gis;
+  const isGisProject = Boolean(project.gis) && !project.codeProject;
 
   // Undo/redo, page changes, and deleting the active selection clear selectedIds.
   // Do not leave the Inspector pointing at a non-existent selected element.
@@ -562,6 +567,36 @@ export default function App() {
             onImportCrossPlatformBundle={handleImportCrossPlatformBundle}
             migrationPendingCount={migrationPendingCount}
           />
+        ) : isCodeProject ? (
+          <CodeStudioWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
+          />
+        ) : isGisProject ? (
+          <GisCanvasWorkspace
+            project={project}
+            savedProjects={savedProjects}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            saveFlash={saveFlash}
+            dispatch={dispatch}
+            onSaveProject={handleManualSave}
+            onOpenNewProjectHub={() => setScreen('new_project')}
+            onLoadProject={handleOpenExistingProject}
+            onDeleteSavedProject={(id) => void handleDeleteSavedProject(id)}
+            onOpenHandoff={() => setHandoffOpen(true)}
+            onOpenSettings={() => handleOpenSettings('application')}
+          />
         ) : (
           <VisualCanvasEditor
             project={project}
@@ -634,14 +669,16 @@ export default function App() {
           </div>
         )}
 
-        <AiDesignAssistantDrawer
-          open={aiDrawerOpen}
-          onClose={() => setAiDrawerOpen(false)}
-          project={project}
-          activePage={activePage}
-          selectedIds={history.selectedIds}
-          onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
-        />
+        {!isCodeProject && !isGisProject && (
+          <AiDesignAssistantDrawer
+            open={aiDrawerOpen}
+            onClose={() => setAiDrawerOpen(false)}
+            project={project}
+            activePage={activePage}
+            selectedIds={history.selectedIds}
+            onApplyOperations={(ops) => dispatch({ type: 'APPLY_AI_OPERATIONS', operations: ops })}
+          />
+        )}
 
         <SettingsModal
           open={settingsOpen}
