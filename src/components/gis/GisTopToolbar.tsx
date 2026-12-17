@@ -39,6 +39,7 @@ import {
   SavedProjectSummary,
 } from '../../types/studio';
 import { GIS_BASEMAP_STYLES, GIS_MAP_LAYOUTS } from '../../utils/gisDefaults';
+import { SomaliHelpText } from '../SomaliHelpText';
 
 interface Props {
   project: ProjectState;
@@ -343,6 +344,9 @@ export function GisTopToolbar({
         </div>
       </div>
 
+      <div className="px-3 py-1 bg-slate-900/90 border-b border-slate-800">
+        <SomaliHelpText helpId="gis_workspace" className="text-slate-400" />
+      </div>
       {/* Row 2: GIS Tools, Map Navigation, Data Actions & Panel Toggles */}
       <div className="min-h-9 px-3 py-1 flex items-center justify-between gap-2 overflow-x-auto bg-slate-900/90">
         {/* Interactive GIS Tool Strip */}
