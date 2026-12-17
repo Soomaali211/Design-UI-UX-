@@ -29,6 +29,7 @@ import { exportCrossPlatformProjectZip, triggerFileDownload } from '../utils/pro
 import { normalizeVisualProject } from '../utils/studioReducer';
 import { SOMALI_ERROR_MESSAGES } from '../utils/validationMessages';
 import { HelpHint } from './HelpHint';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface ApprovalHandoffViewProps {
   project: ProjectState;
@@ -252,6 +253,7 @@ export const ApprovalHandoffView: React.FC<ApprovalHandoffViewProps> = ({
               <p className="text-xs text-slate-500">
                 Checks route slugs, contrast, labels, navigation targets, and layout overflow.
               </p>
+              <SomaliHelpText helpId="workflow_approval_handoff" />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {onOpenExportModal && (
