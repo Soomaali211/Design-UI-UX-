@@ -32,6 +32,7 @@ import {
 } from '../engine/VariableRegistry';
 import { resolveActiveModes, resolveVariableValue } from '../engine/VariableResolver';
 import { StudioAction } from '../utils/studioReducer';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface VariablesPanelViewProps {
   project: ProjectState;
@@ -696,6 +697,7 @@ export const VariablesPanelView: React.FC<VariablesPanelViewProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0 p-2.5 space-y-2.5">
+      <SomaliHelpText helpId="variables_panel" />
       {renderCollectionBar()}
       {renderFilterBar()}
 
