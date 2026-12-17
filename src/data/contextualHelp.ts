@@ -442,6 +442,14 @@ export const CONTEXTUAL_HELP_REGISTRY: Record<string, ContextualHelpEntry> = {
     relatedIds: ['layers_panel', 'reusable_components', 'canvas_workspace'],
   },
 
+  canvas_rulers: {
+    id: 'canvas_rulers', englishLabel: 'Canvas Rulers', level: 1, displayMode: 'popover',
+    whatItIs: 'Rulers waa miisaanno ku yaal dusha iyo dhinaca Canvas-ka oo muujinaya masaafada iyo isku-duwidda walxaha.',
+    whatItDoes: 'Waxay ku tusaan qiimayaasha X iyo Y iyo cabbirka goobta si aad walxaha ugu dhigto meel sax ah.',
+    whyItMatters: 'Waxay kordhiyaan saxnaanta cabbirka iyo isku-aaddinta qaybaha naqshadda.',
+    relatedIds: ['constraints', 'canvas_workspace', 'alignment'],
+  },
+
 };
 
 export function getContextualHelp(id: string): ContextualHelpEntry | undefined {
