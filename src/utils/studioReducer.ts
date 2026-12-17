@@ -140,7 +140,16 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
   const wasGis = rawAppType === 'gis' || isRecord(cloned.gis);
   const wasCode = rawAppType === 'code' || isRecord(cloned.codeProject);
 
-  // Strip retired non-UI top-level payloads from the normalized copy only.
+  // Keep non-UI payloads in a sidecar so Canvas normalization never destroys project data.
+  const existingLegacyPayload = isRecord(cloned.legacyPayload) ? cloned.legacyPayload : {};
+  const legacyPayload: NonNullable<ProjectState['legacyPayload']> = {
+    ...(existingLegacyPayload.gis !== undefined ? { gis: deepClone(existingLegacyPayload.gis) } : {}),
+    ...(existingLegacyPayload.codeProject !== undefined
+      ? { codeProject: deepClone(existingLegacyPayload.codeProject) }
+      : {}),
+    ...(cloned.gis !== undefined ? { gis: deepClone(cloned.gis) } : {}),
+    ...(cloned.codeProject !== undefined ? { codeProject: deepClone(cloned.codeProject) } : {}),
+  };
   delete cloned.gis;
   delete cloned.codeProject;
 
@@ -326,6 +335,7 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
     libraryLinks: isRecord(cloned.libraryLinks)
       ? (cloned.libraryLinks as ProjectState['libraryLinks'])
       : {},
+    legacyPayload: Object.keys(legacyPayload).length > 0 ? legacyPayload : undefined,
     approval: {
       status: rawApproval.status === 'approved' ? 'approved' : 'draft',
       approvedBy: typeof rawApproval.approvedBy === 'string' ? rawApproval.approvedBy : '',
