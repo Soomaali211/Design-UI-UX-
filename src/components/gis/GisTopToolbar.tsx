@@ -299,7 +299,7 @@ export function GisTopToolbar({
             >
               <WifiOff className="w-3 h-3" />
               <span className="hidden md:inline">
-                {workspace.offlinePreview ? 'Offline Mode' : 'Online'}
+                {workspace.offlinePreview ? 'Vector Preview' : 'Basemap On'}
               </span>
             </button>
           )}
