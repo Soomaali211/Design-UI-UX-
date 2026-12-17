@@ -342,12 +342,12 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
       ? (cloned.libraryLinks as ProjectState['libraryLinks'])
       : {},
     legacyPayload: Object.keys(legacyPayload).length > 0 ? legacyPayload : undefined,
-    gis: wasGis && !wasCode && isRecord(legacyPayload.gis)
-      ? (deepClone(legacyPayload.gis) as unknown as GISProjectConfig)
-      : undefined,
-    codeProject: wasCode && !wasGis && isRecord(legacyPayload.codeProject)
-      ? (deepClone(legacyPayload.codeProject) as unknown as CodeProjectConfig)
-      : undefined,
+    ...(wasGis && !wasCode && isRecord(legacyPayload.gis)
+      ? { gis: deepClone(legacyPayload.gis) as unknown as GISProjectConfig }
+      : {}),
+    ...(wasCode && !wasGis && isRecord(legacyPayload.codeProject)
+      ? { codeProject: deepClone(legacyPayload.codeProject) as unknown as CodeProjectConfig }
+      : {}),
     approval: {
       status: rawApproval.status === 'approved' ? 'approved' : 'draft',
       approvedBy: typeof rawApproval.approvedBy === 'string' ? rawApproval.approvedBy : '',
