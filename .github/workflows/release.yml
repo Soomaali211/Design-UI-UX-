@@ -1,28 +1,32 @@
 name: Android APK Release
 
 on:
+  # Publish a fresh, uniquely versioned APK for every commit pushed to main.
   push:
-    tags:
-      - 'v*.*.*'
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: 'Release tag override (e.g. v1.0.1) when triggered manually'
-        required: false
-        default: ''
 
 permissions:
   contents: write
 
+# Serialize releases so two pushes cannot publish concurrently or race on tags.
+concurrency:
+  group: android-apk-release-main
+  cancel-in-progress: false
+
 jobs:
   validate-version:
-    name: Validate Version & Run Tests
+    name: Validate Source & Run Tests
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      version_code: ${{ steps.meta.outputs.version_code }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v6
         with:
@@ -32,35 +36,72 @@ jobs:
       - name: Verify dependency lockfile
         run: npm run lockfile:check
       - run: npm ci --no-audit --no-fund
-      - run: npm run version:check
-      - run: npm run lint
-      - run: npm test
 
-      - name: Verify tag matches version.json
+      - name: Generate unique version for this main commit
         id: meta
         shell: bash
-        env:
-          RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag }}
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
-          APP_VERSION=$(node -e "console.log(require('./version.json').version)")
-          EXPECTED_TAG="v${APP_VERSION}"
-          ACTUAL_TAG="${RELEASE_TAG_INPUT:-${REF_NAME}}"
-          if [[ "${REF_TYPE}" == "tag" || -n "${RELEASE_TAG_INPUT}" ]] && [[ "${ACTUAL_TAG}" != "${EXPECTED_TAG}" ]]; then
-            echo "::error::Release tag (${ACTUAL_TAG}) does not match version.json (${APP_VERSION})."
-            exit 1
+          BASE_VERSION=$(node -e "console.log(require('./version.json').version)")
+          BASE_CODE=$(node -e "console.log(require('./version.json').androidVersionCode)")
+          VERSION="${BASE_VERSION}-main.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          if (( VERSION_CODE <= BASE_CODE )); then
+            VERSION_CODE=$((BASE_CODE + GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT + 1))
           fi
-          echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=${EXPECTED_TAG}" >> "$GITHUB_OUTPUT"
+
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const p = JSON.parse(fs.readFileSync("version.json", "utf8"));
+            p.version = process.env.VERSION;
+            p.androidVersionCode = Number(process.env.VERSION_CODE);
+            fs.writeFileSync("version.json", JSON.stringify(p, null, 2) + "\n");
+          ' 
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+
+      - name: Synchronize generated version files and export release metadata
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_VERSION=$(node -e "console.log(require('./version.json').version)")
+          BASE_CODE=$(node -e "console.log(require('./version.json').androidVersionCode)")
+          # The unique version is derived from this workflow run, making every push/tag distinct.
+          VERSION="${BASE_VERSION%-main.*}-main.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          if (( VERSION_CODE <= BASE_CODE )); then VERSION_CODE=$((BASE_CODE + 1)); fi
+
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const p = JSON.parse(fs.readFileSync("version.json", "utf8"));
+            p.version = process.env.VERSION;
+            p.androidVersionCode = Number(process.env.VERSION_CODE);
+            fs.writeFileSync("version.json", JSON.stringify(p, null, 2) + "\n");
+          '
+          npm run version:sync
+          npm run version:check
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+
+      - name: TypeScript typecheck
+        run: npm run lint
+      - name: Run automated unit tests
+        run: npm test
 
   build-android:
-    name: Build Signed Android APK
+    name: Build Signed Android Release APK
     needs: validate-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v6
         with:
@@ -80,9 +121,25 @@ jobs:
         run: npm run lockfile:check
       - run: npm ci --no-audit --no-fund
 
+      - name: Apply this run's unique Android version
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
+          VERSION_CODE: ${{ needs.validate-version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const p = JSON.parse(fs.readFileSync("version.json", "utf8"));
+            p.version = process.env.VERSION;
+            p.androidVersionCode = Number(process.env.VERSION_CODE);
+            fs.writeFileSync("version.json", JSON.stringify(p, null, 2) + "\n");
+          '
+          npm run version:sync
+          npm run version:check
+
       - name: Build web app & sync Capacitor Android
         run: |
-          npm run version:check
           npm run build
           npx cap sync android
 
@@ -147,6 +204,7 @@ jobs:
           name: android-apk
           path: artifacts-android/*.apk
           if-no-files-found: error
+          retention-days: 30
 
   publish-release:
     name: Publish GitHub Release (Android APK + SHA256SUMS.txt)
@@ -154,6 +212,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/download-artifact@v7
         with:
@@ -176,10 +236,13 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate-version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: Forma Design Studio ${{ needs.validate-version.outputs.tag }}
+          body: |
+            Automated Android APK build for commit ${{ github.sha }}.
+            Workflow run: ${{ github.run_number }} (attempt ${{ github.run_attempt }}).
           draft: false
           prerelease: false
-          generate_release_notes: true
           files: |
             release-bundle/FormaDesignStudio-v${{ needs.validate-version.outputs.version }}.apk
             release-bundle/SHA256SUMS.txt
