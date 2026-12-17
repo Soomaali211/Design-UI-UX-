@@ -165,6 +165,7 @@ test('normalization preserves single GIS and Code workspace payloads for their o
   });
   assert.deepEqual(gisProject.gis, gisPayload);
   assert.equal(gisProject.codeProject, undefined);
+  assert.deepEqual(normalizeVisualProject(gisProject).gis, gisPayload);
 
   const codeProject = normalizeVisualProject({
     ...makeRawUi('code-workspace', '2026-01-01T00:00:00.000Z'),
@@ -176,6 +177,7 @@ test('normalization preserves single GIS and Code workspace payloads for their o
   });
   assert.deepEqual(codeProject.codeProject, codePayload);
   assert.equal(codeProject.gis, undefined);
+  assert.deepEqual(normalizeVisualProject(codeProject).codeProject, codePayload);
 
   const mixed = normalizeVisualProject({
     ...makeRawUi('mixed-workspace', '2026-01-01T00:00:00.000Z'),
@@ -185,6 +187,10 @@ test('normalization preserves single GIS and Code workspace payloads for their o
   assert.equal(mixed.gis, undefined);
   assert.equal(mixed.codeProject, undefined);
   assert.deepEqual(mixed.legacyPayload, { gis: gisPayload, codeProject: codePayload });
+  assert.deepEqual(normalizeVisualProject(mixed).legacyPayload, {
+    gis: gisPayload,
+    codeProject: codePayload,
+  });
 });
 
 test('gis_map_ui starter project is a valid pure UI project with offline SVG map asset', () => {
