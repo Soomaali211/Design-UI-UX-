@@ -4,6 +4,7 @@ import {
   GISLayer,
   GISFeature,
   CodeProjectAnalysis,
+  CodeProjectConfig,
   CodeFileEntry,
   BindablePropertyPath,
   BreakpointMode,
@@ -341,6 +342,10 @@ export function normalizeVisualProject(raw: unknown): ProjectState {
       ? (cloned.libraryLinks as ProjectState['libraryLinks'])
       : {},
     legacyPayload: Object.keys(legacyPayload).length > 0 ? legacyPayload : undefined,
+    gis: isRecord(legacyPayload.gis) ? (deepClone(legacyPayload.gis) as unknown as GISProjectConfig) : undefined,
+    codeProject: isRecord(legacyPayload.codeProject)
+      ? (deepClone(legacyPayload.codeProject) as unknown as CodeProjectConfig)
+      : undefined,
     approval: {
       status: rawApproval.status === 'approved' ? 'approved' : 'draft',
       approvedBy: typeof rawApproval.approvedBy === 'string' ? rawApproval.approvedBy : '',
