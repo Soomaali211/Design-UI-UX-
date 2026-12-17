@@ -129,6 +129,10 @@ test('migrateRecordNonDestructive migrates UI/mixed without mutating input and q
   assert.ok(mixedResult.project);
   assert.equal('gis' in (mixedResult.project as unknown as Record<string, unknown>), false);
   assert.equal('codeProject' in (mixedResult.project as unknown as Record<string, unknown>), false);
+  assert.deepEqual(mixedResult.project?.legacyPayload, {
+    gis: { provider: 'osm' },
+    codeProject: { files: { 'index.html': '<h1>Hi</h1>' } },
+  });
   assert.equal(isPureUiDesignProject(mixedResult.project), true);
   assert.equal(JSON.stringify(mixedRaw), mixedSnapshot);
 
