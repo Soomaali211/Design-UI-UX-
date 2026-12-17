@@ -36,6 +36,7 @@ import {
 } from '../engine/PrototypeGraph';
 import { DEFAULT_SPRING } from '../engine/TransitionEngine';
 import { StudioAction } from '../utils/studioReducer';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface PrototypeInspectorSectionProps {
   project: ProjectState;
@@ -699,6 +700,7 @@ export const PrototypeInspectorSection: React.FC<PrototypeInspectorSectionProps>
               : `Interactions · ${primaryElement.name}`
             : `Screen Triggers · ${activePage.name}`}
         </span>
+        <SomaliHelpText helpId="prototype_interaction" />
         <div className="flex items-center gap-1">
           {primaryElement && !editingComponentScope && onStartTapConnect && (
             <button
