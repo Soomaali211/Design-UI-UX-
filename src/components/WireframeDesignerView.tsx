@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, LayoutGrid, Plus, Trash2 } from 'lucide-react';
 import { CanvasElement, DesignSystemConfig, ElementType, SitemapPage } from '../types/studio';
 import { CanvasElementRenderer } from './CanvasElementRenderer';
 import { HelpHint } from './HelpHint';
+import { SomaliHelpText } from './SomaliHelpText';
 
 interface WireframeDesignerViewProps {
   pages: SitemapPage[];
@@ -71,6 +72,7 @@ export const WireframeDesignerView: React.FC<WireframeDesignerViewProps> = ({
             </select>
           </div>
           <p className="text-xs text-slate-500">Establish page hierarchy and structural blocks before visual styling.</p>
+          <SomaliHelpText helpId="workflow_wireframe" />
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
